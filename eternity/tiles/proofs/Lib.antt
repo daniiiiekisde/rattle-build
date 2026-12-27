@@ -19,11 +19,11 @@ from Rattle.tiles.crate.needs use
     extend-in_bounds-value-goal, extend-returns-then-at-len-clause-found-goal,
     extend-loop-word-preserved-goal, extend-overflow_add-at-goal, marks-loop-i-preserved-goal, row-loop-word-preserved-goal, table-loop-color-preserved-goal
 from Rattle.tiles.crate.proofs.Masks use
-    Covers, Happened, begins, ends_there, found_at, goes_on, mark_more, moves, no_more, push_all, row_of, skips
+    Covers, Happened, all_but_last, begins, ends_there, found_at, goes_on, mark_more, moves, no_more, push_all, row_of, skips
 from Rattle.tiles.specs.Search use
     HasColors, HasMarks, HasRows, IsRow, at, beside, fits, nowhere, over, side, solutions, tries
 from RattleLanguage.Target use address_space
-from native.List use drop, get_elem?, length, length-append
+from native.List use drop, get_elem?, length, length-append, take
 from native.Nat use mod-eq_of_lt
 from std.Logic use inl, inr
 
@@ -223,7 +223,14 @@ extend-bits-preserved known =
               ∙ ap (λ n. known.bits-2.found ++ solutions width cells choices n (path ++ [ at choices k ])) left)
         | inr way ↦ inr (sym fit ∙ way.if-fits.is, way.found-is)
       ] in
-    let back : known.if-fits.path ≡ path = grind_qf in
+    let back : known.if-fits.path ≡ path =
+      elim known.if-fits.branch [
+        | inl way ↦
+            let old : way.borrow-push-then-fits.new ≡ path ++ [ at choices k ] = grind_qf (is) in
+            way.path-is ∙ way.pop.ensures.rest
+            ∙ ap (λ l. take (length l - 1) l) (way.extend.ensures.path ∙ old) ∙ all_but_last path (at choices k)
+        | inr way ↦ way.path-is ∙ same_path
+      ] in
     let now_at : known.at-3.result ≡ k + 1 = known.at-3.is in
     let covered : Covers width cells path choices known.at-3.result end known.bits-3.result =
       subst (λ n. Covers width cells path choices n end known.bits-3.result) (omega (known.at-2.is, now_at))

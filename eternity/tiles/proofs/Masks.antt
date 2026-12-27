@@ -8,7 +8,7 @@ from native.Bits use
     digit_laws, one-test_bit, test_bit, test_bit-bit_and, test_bit-bit_or, test_bit-div-two-pow, test_bit-mod-two-pow,
     test_bit_def, test_bit_of_lt-two-pow, zero-test_bit
 from native.Bool use eqb
-from native.List use drop, drop-nil, drop_of_length-le, get_elem?, get_or, length, length-append
+from native.List use drop, drop-nil, drop_of_length-le, get_elem?, get_or, length, length-append, take
 from std.Bool use Bool, cond, false, true, ◌||◌
 from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
@@ -210,3 +210,12 @@ mod _ (width cells : ℕ) (path choices : List Placement) where
         | inr (unfit, is) ↦
             ap (λ l. l ++ rest) is ∙ ap (λ l. was ++ l) (sym (one ∙ ap (λ t. cond t given [] ++ rest) unfit)) ∙ so_far
       ]
+
+pub all_but_last : {A : Type 0} (xs : List A) (x : A) → take (length (xs ++ [ x ]) - 1) (xs ++ [ x ]) ≡ xs
+all_but_last xs x = first xs x (length (xs ++ [ x ]) - 1) (omega (length-append xs [ x ]))
+  where
+    first : {A : Type 0} (xs : List A) (x : A) (k : ℕ) → k ≡ length xs → take k (xs ++ [ x ]) ≡ xs
+    first [] x zero is = refl
+    first [] x (suc k) is = absurd omega
+    first (y ∷ xs) x zero is = absurd omega
+    first (y ∷ xs) x (suc k) is = ap (λ l. y ∷ l) (first xs x k omega)
