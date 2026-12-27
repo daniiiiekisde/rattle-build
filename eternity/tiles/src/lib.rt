@@ -71,13 +71,14 @@ fn extend(
         'bits: while bits != 0 {
             let skip = bits.trailing_zeros();
             at += skip as usize;
-            if at < choices.len() {
-                let it = choices[at];
-                if fits(width, cells, path, it) {
-                    path.push(it);
-                    extend(width, cells, choices, by_left, by_top, path, found);
-                    path.pop();
-                }
+            if at >= choices.len() {
+                return;
+            }
+            let it = choices[at];
+            if fits(width, cells, path, it) {
+                path.push(it);
+                extend(width, cells, choices, by_left, by_top, path, found);
+                path.pop();
             }
             at += 1;
             bits = bits >> skip >> 1;

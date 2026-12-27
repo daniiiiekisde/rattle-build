@@ -2,7 +2,7 @@
 
 from Prim.Native.Nat use bit_and, bit_or, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.core.specs.Numbers.Bits use TrailingZeros
-from Rattle.tiles.specs.Search use HasMarks, IsRow, at, beside, fits, over, side, tries
+from Rattle.tiles.specs.Search use HasMarks, IsRow, IsTable, at, beside, fits, over, side, tries
 from Rattle.tiles.types use Placement
 from native.Bits use
     digit_laws, one-test_bit, test_bit, test_bit-bit_and, test_bit-bit_or, test_bit-div-two-pow, test_bit-mod-two-pow,
@@ -10,7 +10,7 @@ from native.Bits use
 from native.Bool use eqb
 from native.List use drop, drop-nil, drop_of_length-le, get_elem?, get_or, length, length-append
 from std.Bool use Bool, cond, false, true, ◌||◌
-from std.List use List, [], ◌++◌, ◌∷◌
+from std.List use List, [], append_assoc, ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌⊎◌
 from std.Option use some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
@@ -79,8 +79,8 @@ mod _ (width cells : ℕ) (path choices : List Placement) where
 
   lowest : {bits skip : ℕ} → TrailingZeros 64 bits skip → 0 < bits
       → (test_bit bits skip ≡ true) × ((i : ℕ) → i < skip → test_bit bits i ≡ true → ⊥)
-  lowest {bits} {skip} zeros some =
-      (grind_qf (zeros.below_one some, test_bit_def bits skip),
+  lowest {bits} {skip} zeros positive =
+      (grind_qf (zeros.below_one positive, test_bit_def bits skip),
         λ i lower has. grind (has, test_bit-mod-two-pow skip bits i, ap (λ n. test_bit n i) zeros.zeros, zero-test_bit i))
 
   shifted : (bits skip i : ℕ) → test_bit (bits / 2 ^ skip / 2 ^ 1) i ≡ test_bit bits (skip + (1 + i))
@@ -91,8 +91,8 @@ mod _ (width cells : ℕ) (path choices : List Placement) where
       → (from + skip < end)
           × ((k : ℕ) → from ≤ k → k < from + skip → k < length choices → fits width cells path (at choices k) ≡ true → ⊥)
           × Covers width cells path choices (from + skip + 1) end (bits / 2 ^ skip / 2 ^ 1)
-  moves {from} {end} {bits} {skip} (inside, all) zeros some =
-      let (has, first) = lowest zeros some in
+  moves {from} {end} {bits} {skip} (inside, all) zeros positive =
+      let (has, first) = lowest zeros positive in
       let here = inside skip has in
       (here,
         (λ k above below there fit.
@@ -162,7 +162,51 @@ mark_more is_left choices color from i bits new small old change j below there s
     one_bit : (k j : ℕ) → k < 64 → test_bit (1 * 2 ^ k % 2 ^ 64) j ≡ eqb j k
     one_bit k j fits = simp (digit_laws, one-test_bit) grind_qf
 
-pub what_is_at : (choices : List Placement) (k : ℕ) (it : Placement) → get_elem? choices k ≡ some it → it ≡ at choices k
-what_is_at [] k it found = absurd (grind (found))
-what_is_at (x ∷ xs) zero it found = grind (found)
-what_is_at (x ∷ xs) (suc k) it found = what_is_at xs k it found
+pub found_at : {A : Type 0} (xs : List A) (k : ℕ) (d : A) {x : A} → get_elem? xs k ≡ some x → (k < length xs) × (x ≡ get_or xs k d)
+found_at [] k d is = absurd (grind (is))
+found_at (y ∷ xs) zero d is = (omega, grind (is))
+found_at (y ∷ xs) (suc k) d is = let (inside, same) = found_at xs k d is in (omega inside, same)
+
+pub row_of : (is_left : Bool) (choices : List Placement) (rows : List (List ℕ)) (color : ℕ) (row : List ℕ)
+    → IsTable is_left choices rows → get_elem? rows color ≡ some row → IsRow is_left choices color row
+row_of is_left choices rows color row (long, all) is =
+    let (inside, same) = found_at rows color [] is in
+    subst (IsRow is_left choices color) (sym same) (all color (omega (inside, long)))
+
+-- Lo que hace falta al empezar cada palabra de 64 opciones y al pasar de un bit al siguiente.
+mod _ (width cells : ℕ) (path choices : List Placement) where
+  pub begins : (one other : ℕ) (left top : List ℕ) (word a b bits : ℕ) → word < length choices / 64 + 1
+      → IsRow true choices one left → IsRow false choices other top
+      → one ≡ beside width path → other ≡ over width path
+      → get_elem? left word ≡ some a → get_elem? top word ≡ some b → a < 2 ^ 64 → bits ≡ bit_and a b
+      → Covers width cells path choices (word * 64) ((word + 1) * 64) bits
+  begins one other left top word a b bits inside lefts tops is_beside is_over is_a is_b small is =
+      let (_, same_a) = found_at left word 0 is_a in
+      let (_, same_b) = found_at top word 0 is_b in
+      subst (Covers width cells path choices (word * 64) ((word + 1) * 64))
+        (sym (is ∙ ap (λ n. bit_and n b) same_a ∙ ap (λ n. bit_and (get_or left word 0) n) same_b))
+        (starts width cells path choices left top word inside
+          (subst (λ c. IsRow true choices c left) is_beside lefts) (subst (λ c. IsRow false choices c top) is_over tops)
+          (subst (λ n. n < 2 ^ 64) same_a small))
+
+  -- Tras mirar la opción `k`, `now` es `was` y lo que ella da.
+  abbrev pub Happened : (next : List Placement → List (List Placement)) (k : ℕ) (was now : List (List Placement)) → Type 0
+  Happened next k was now =
+      ((fits width cells path (at choices k) ≡ true) × (now ≡ was ++ next (path ++ [ at choices k ])))
+      ⊎ ((fits width cells path (at choices k) ≡ false) × (now ≡ was))
+
+  pub goes_on : (next : List Placement → List (List Placement)) (k : ℕ) (was now total : List (List Placement))
+      → k < length choices → Happened next k was now
+      → was ++ tries width cells next path (drop k choices) ≡ total
+      → now ++ tries width cells next path (drop (k + 1) choices) ≡ total
+  goes_on next k was now total inside happened so_far =
+      let one = one_more width cells next path choices k inside in
+      let rest = tries width cells next path (drop (k + 1) choices) in
+      let given = next (path ++ [ at choices k ]) in
+      elim happened [
+        | inl (fit, is) ↦
+            ap (λ l. l ++ rest) is ∙ append_assoc was given rest
+            ∙ ap (λ l. was ++ l) (sym (one ∙ ap (λ t. cond t given [] ++ rest) fit)) ∙ so_far
+        | inr (unfit, is) ↦
+            ap (λ l. l ++ rest) is ∙ ap (λ l. was ++ l) (sym (one ∙ ap (λ t. cond t given [] ++ rest) unfit)) ∙ so_far
+      ]
