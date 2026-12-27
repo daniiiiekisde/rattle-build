@@ -1,0 +1,13 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ◌+◌, ◌≤◌
+from Rattle.factura.crate.given use bill-given
+from Rattle.factura.specs use sum
+from Rattle.factura.types use LIMIT
+from std.Path use ◌≡◌
+
+abbrev pub bill {𝓁} : bill-given {𝓁, _}
+bill = record {
+  loop-line = λ now. (now.base + sum now.line-iterator ≡ sum now.lines.now) × (now.base ≤ LIMIT);
+}

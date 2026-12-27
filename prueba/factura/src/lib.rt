@@ -1,0 +1,104 @@
+//! El total de una factura con IVA. Los importes van en céntimos.
+
+#![targets("x86_64-linux")]
+
+/// La mayor base que se factura: 10.000 millones de euros.
+pub const LIMIT: u64 = 1_000_000_000_000;
+
+#[derive(Clone, Copy)]
+pub struct Line {
+    pub price: u32,
+    pub quantity: u32,
+}
+
+#[derive(Clone, Copy)]
+pub enum Rate {
+    General,
+    Reduced,
+    SuperReduced,
+}
+
+#[derive(Clone, Copy)]
+pub struct Bill {
+    pub base: u64,
+    pub vat: u64,
+    pub total: u64,
+}
+
+#[total]
+pub fn percent(rate: Rate) -> u64
+    ensures { result ≡ specs.percent rate }
+    ensures small { result ≤ 100 }
+{
+    match rate {
+        Rate::General => 21,
+        Rate::Reduced => 10,
+        Rate::SuperReduced => 4,
+    }
+}
+
+/// El IVA de una base, redondeado al céntimo más cercano. El medio céntimo sube.
+#[total]
+pub fn vat_of(base: u64, percent: u64) -> u64
+    requires { base ≤ types.LIMIT }
+    requires small { percent ≤ 100 }
+    ensures { specs.IsNearestCent base percent result }
+    ensures small { result ≤ base }
+{
+    (base * percent + 50) / 100
+}
+
+#[total]
+pub fn bill(lines: &[Line], rate: Rate) -> Option<Bill>
+    ensures done { (it : types.Bill) → result ≡ Some it → specs.IsRight lines.now rate it }
+    ensures refused { result ≡ None → types.LIMIT < specs.sum lines.now }
+{
+    let mut base: u64 = 0;
+    for &line in lines {
+        let amount = line.price as u64 * line.quantity as u64;
+        if amount > LIMIT - base {
+            return None;
+        }
+        base += amount;
+    }
+    let vat = vat_of(base, percent(rate));
+    Some(Bill { base, vat, total: base + vat })
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::{Bill, LIMIT, Line, Rate, bill};
+
+    fn is(found: Option<Bill>, base: u64, vat: u64, total: u64) -> bool {
+        match found {
+            Some(it) => it.base == base && it.vat == vat && it.total == total,
+            None => false,
+        }
+    }
+
+    #[test]
+    fn general() {
+        let lines = [Line { price: 1000, quantity: 3 }, Line { price: 250, quantity: 2 }];
+        assert!(is(bill(&lines, Rate::General), 3500, 735, 4235));
+    }
+
+    #[test]
+    fn half_a_cent_goes_up() {
+        assert!(is(bill(&[Line { price: 2895, quantity: 1 }], Rate::Reduced), 2895, 290, 3185));
+    }
+
+    #[test]
+    fn less_than_half_goes_down() {
+        assert!(is(bill(&[Line { price: 110, quantity: 1 }], Rate::SuperReduced), 110, 4, 114));
+    }
+
+    #[test]
+    fn empty() {
+        assert!(is(bill(&[], Rate::General), 0, 0, 0));
+    }
+
+    #[test]
+    fn too_large() {
+        assert!(bill(&[Line { price: 4_000_000_000, quantity: 1000 }], Rate::General).is_none());
+    }
+}

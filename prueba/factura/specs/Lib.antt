@@ -1,0 +1,25 @@
+-- Lo que una persona tiene que leer para saber qué promete `bill`.
+
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌<◌, ◌≤◌
+from Rattle.factura.types use Bill, General, Line, Rate, Reduced, SuperReduced
+from std.List use List, [], ◌∷◌
+from std.Path use ◌≡◌
+
+abbrev pub percent : Rate → ℕ
+percent General = 21
+percent Reduced = 10
+percent SuperReduced = 4
+
+-- La suma de precio por cantidad.
+abbrev pub sum : List Line → ℕ
+sum [] = 0
+sum (line ∷ rest) = line.price * line.quantity + sum rest
+
+-- `vat` es `base * percent / 100` redondeado al céntimo más cercano, y el medio céntimo sube.
+abbrev pub IsNearestCent : (base percent vat : ℕ) → Type 0
+IsNearestCent base percent vat =
+    (100 * vat ≤ base * percent + 50) × (base * percent + 50 < 100 * vat + 100)
+
+abbrev pub IsRight : List Line → Rate → Bill → Type 0
+IsRight lines rate it =
+    (it.base ≡ sum lines) × IsNearestCent it.base (percent rate) it.vat × (it.total ≡ it.base + it.vat)
