@@ -1,28 +1,58 @@
 from RattleGenerated.Prelude use ThisTarget
 mod invariants ⦃this_target : ThisTarget⦄ where
 
-from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
-from Rattle.tiles.crate.given use copy-given, extend-given, is_unused-given, placements-given
-from Rattle.tiles.specs.Search use is_unused as unused, placements as placed, solutions, tries
+from Prim.Native.Nat use ℕ, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌≤◌
+from Rattle.tiles.crate.given use copy-given, extend-given, is_unused-given, marks-given, placements-given, row-given, table-given
+from Rattle.tiles.crate.proofs.Masks use Covers
+from Rattle.tiles.specs.Search use
+    HasColors, HasMarks, HasRows, is_unused as unused, placements as placed, solutions, tries
 from Rattle.tiles.types use Placement
 from RattleOwnership.References use MutValue, RefValue
-from native.List use length
+from native.List use drop, length
 from std.List use List, ◌++◌
 from std.Path use ◌≡◌
 
 -- Lo que ya está en `found` y lo que darán las opciones que quedan son, juntos, lo prometido.
 abbrev pub extend {𝓁} : extend-given {𝓁, _}
 extend = record {
-  loop-it = λ now.
+  loop-word = λ now.
       let next = solutions now.width now.cells now.choices.now (now.cells - length now.args.path.old - 1) in
       (now.path.old ≡ now.args.path.old)
       × (length now.args.path.old < now.cells)
-      × (now.found.old ++ tries now.width now.cells next now.args.path.old now.it-iterator
+      × (now.word ≤ length now.choices.now / 64 + 1)
+      × (now.found.old ++ tries now.width now.cells next now.args.path.old (drop (now.word * 64) now.choices.now)
           ≡ now.args.found.old ++ tries now.width now.cells next now.args.path.old now.choices.now);
+  bits = λ now.
+      let next = solutions now.width now.cells now.choices.now (now.cells - length now.args.path.old - 1) in
+      (now.path.old ≡ now.args.path.old)
+      × (length now.args.path.old < now.cells)
+      × (now.word < length now.choices.now / 64 + 1)
+      × (now.at ≤ (now.word + 1) * 64)
+      × Covers now.width now.cells now.args.path.old now.choices.now now.at ((now.word + 1) * 64) now.bits
+      × (now.found.old ++ tries now.width now.cells next now.args.path.old (drop now.at now.choices.now)
+          ≡ now.args.found.old ++ tries now.width now.cells next now.args.path.old now.choices.now);
+  bits-measure = λ now. (now.word + 1) * 64 - now.at;
 }
 
-abbrev pub extend-size : ℕ → ℕ → RefValue (List Placement) → MutValue (List Placement) → MutValue (List (List Placement)) → ℕ
-extend-size _ cells _ path _ = cells - length path.old
+abbrev pub table {𝓁} : table-given {𝓁, _}
+table = record {
+  loop-color = λ now. (now.color ≤ 256) × HasColors now.is_left now.choices.now now.color now.rows;
+}
+
+abbrev pub row {𝓁} : row-given {𝓁, _}
+row = record {
+  loop-word = λ now.
+      (now.word ≤ length now.choices.now / 64 + 1) × HasRows now.is_left now.choices.now now.color now.word now.words;
+}
+
+abbrev pub marks {𝓁} : marks-given {𝓁, _}
+marks = record {
+  loop-i = λ now. (now.i ≤ 64) × HasMarks now.is_left now.choices.now now.color now.from now.i now.bits;
+}
+
+abbrev pub extend-size : ℕ → ℕ → RefValue (List Placement) → RefValue (List (List ℕ)) → RefValue (List (List ℕ))
+    → MutValue (List Placement) → MutValue (List (List Placement)) → ℕ
+extend-size _ cells _ _ _ path _ = cells - length path.old
 
 abbrev pub is_unused {𝓁} : is_unused-given {𝓁, _}
 is_unused = record {

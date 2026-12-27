@@ -2,15 +2,16 @@ from RattleGenerated.Prelude use ThisTarget
 mod proofs ⦃this_target : ThisTarget⦄ where
 
 pub mod Complete
+pub mod Masks
 
-from Rattle.core.specs.Lemmas.Auto use with_elements
+from Rattle.core.specs.Lemmas.Auto use with_elements, with_powers
 from Rattle.tiles.crate.needs use solve-returns-clause-all-goal, solve-returns-clause-once-goal, solve-returns-clause-only-goal
 from Rattle.tiles.crate.proofs.Complete use finds_all, finds_once, finds_only, solutions-step
 from Rattle.tiles.specs use HasNoRepeats, IsIn
 from std.List use append-nil, append_assoc
 from std.Path use subst, sym, ◌∙◌
 
-pub ruleset default_tactic = (with_elements, append-nil, append_assoc, solutions-step)
+pub ruleset default_tactic = (with_elements, with_powers, append-nil, append_assoc, solutions-step)
 
 pub solve-returns-clause-all {𝓁} : solve-returns-clause-all-goal {𝓁}
 solve-returns-clause-all known board is =

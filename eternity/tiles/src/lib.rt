@@ -29,17 +29,31 @@ pub fn solve(width: usize, height: usize, pieces: &[Piece]) -> Vec<Vec<Placement
     ensures once { specs.HasNoRepeats result }
 {
     let choices = placements(pieces);
+    let by_left = table(&choices, true);
+    let by_top = table(&choices, false);
     let mut path = Vec::new();
     let mut found = Vec::new();
-    extend(width, width * height, &choices, &mut path, &mut found);
+    extend(width, width * height, &choices, &by_left, &by_top, &mut path, &mut found);
     found
 }
 
 /// Añade a `found` cada solución que empieza por `path`.
-fn extend(width: usize, cells: usize, choices: &[Placement], path: &mut Vec<Placement>, found: &mut Vec<Vec<Placement>>)
+///
+/// Las tablas dicen con un bit por opción cuáles tienen cada color, y así descarta 64 de golpe.
+fn extend(
+    width: usize,
+    cells: usize,
+    choices: &[Placement],
+    by_left: &[Vec<u64>],
+    by_top: &[Vec<u64>],
+    path: &mut Vec<Placement>,
+    found: &mut Vec<Vec<Placement>>,
+)
     requires some_width { 0 < width }
     requires small { cells < 2 ^ 32 }
     requires room { length path.old ≤ cells }
+    requires by_left { specs.IsTable true choices.now by_left.now }
+    requires by_top { specs.IsTable false choices.now by_top.now }
     ensures path { path.new ≡ path.old }
     ensures found {
         found.new ≡ found.old ++ specs.solutions width cells choices.now (cells - length path.old) path.old
@@ -49,13 +63,85 @@ fn extend(width: usize, cells: usize, choices: &[Placement], path: &mut Vec<Plac
         found.push(copy(path));
         return;
     }
-    for &it in choices {
-        if fits(width, cells, path, it) {
-            path.push(it);
-            extend(width, cells, choices, path, found);
-            path.pop();
+    let left = &by_left[beside(width, path) as usize];
+    let top = &by_top[over(width, path) as usize];
+    for word in 0..choices.len() / 64 + 1 {
+        let mut at = word * 64;
+        let mut bits = left[word] & top[word];
+        'bits: while bits != 0 {
+            let skip = bits.trailing_zeros();
+            at += skip as usize;
+            if at < choices.len() {
+                let it = choices[at];
+                if fits(width, cells, path, it) {
+                    path.push(it);
+                    extend(width, cells, choices, by_left, by_top, path, found);
+                    path.pop();
+                }
+            }
+            at += 1;
+            bits = bits >> skip >> 1;
         }
     }
+}
+
+/// El color que toca el lado izquierdo de la casilla que sigue a `path`.
+fn beside(width: usize, path: &[Placement]) -> u8
+    requires some_width { 0 < width }
+    ensures { result ≡ specs.beside width path.now }
+{
+    let k = path.len();
+    if k % width == 0 { 0 } else { path[k - 1].sides.right }
+}
+
+/// El color que toca su lado de arriba.
+fn over(width: usize, path: &[Placement]) -> u8
+    requires some_width { 0 < width }
+    ensures { result ≡ specs.over width path.now }
+{
+    let k = path.len();
+    if k < width { 0 } else { path[k - width].sides.bottom }
+}
+
+/// Para cada color, qué opciones lo tienen a la izquierda, o arriba.
+fn table(choices: &[Placement], is_left: bool) -> Vec<Vec<u64>>
+    ensures { specs.IsTable is_left choices.now result }
+{
+    let mut rows = Vec::new();
+    for color in 0..256usize {
+        rows.push(row(choices, is_left, color));
+    }
+    rows
+}
+
+fn row(choices: &[Placement], is_left: bool, color: usize) -> Vec<u64>
+    ensures { specs.IsRow is_left choices.now color result }
+{
+    let mut words = Vec::new();
+    for word in 0..choices.len() / 64 + 1 {
+        words.push(marks(choices, is_left, color, word * 64));
+    }
+    words
+}
+
+/// Un bit para cada una de las 64 opciones desde `from`.
+fn marks(choices: &[Placement], is_left: bool, color: usize, from: usize) -> u64
+    requires small { from ≤ length choices.now }
+    ensures { specs.HasMarks is_left choices.now color from 64 result }
+{
+    let mut bits = 0u64;
+    for i in 0..64usize {
+        if i < choices.len() - from && side(is_left, choices[from + i]) as usize == color {
+            bits |= 1u64 << i;
+        }
+    }
+    bits
+}
+
+fn side(is_left: bool, it: Placement) -> u8
+    ensures { result ≡ specs.side is_left it }
+{
+    if is_left { it.sides.left } else { it.sides.top }
 }
 
 /// Si `it` encaja en la casilla que sigue a `path`.

@@ -1,12 +1,14 @@
 -- Las definiciones que calculan. `turned`, `at` y `blank` son parte de lo que promete `solve`. El resto dice
 -- qué hace cada función del buscador, y `proofs/Complete.antt` demuestra que eso da todas las soluciones.
 
-from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌-◌
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌
 from Rattle.tiles.types use Piece, Placement
+from native.Bits use test_bit
 from native.Bool use eqb, leb, ltb
 from native.List use get_or, length
 from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
 from std.List use List, [], ◌++◌, ◌∷◌
+from std.Path use ◌≡◌
 
 abbrev pub blank : Piece
 blank = record { top = 0; right = 0; bottom = 0; left = 0 }
@@ -68,3 +70,35 @@ abbrev pub solutions : (width cells : ℕ) → List Placement → (missing : ℕ
 solutions _ _ _ zero path = [ path ]
 solutions width cells choices (suc missing) path =
     tries width cells (solutions width cells choices missing) path choices
+
+-- Las tablas de bits. Solo hace falta que no les falte ningún bit: si sobrara uno, `fits` lo descartaría.
+
+abbrev pub beside : (width : ℕ) → List Placement → ℕ
+beside width path = cond (eqb (length path % width) 0) 0 (at path (length path - 1)).sides.right
+
+abbrev pub over : (width : ℕ) → List Placement → ℕ
+over width path = cond (ltb (length path) width) 0 (at path (length path - width)).sides.bottom
+
+abbrev pub side : Bool → Placement → ℕ
+side is_left it = cond is_left it.sides.left it.sides.top
+
+-- Desde `from`, las `count` primeras opciones de ese color tienen su bit.
+abbrev pub HasMarks : Bool → List Placement → (color from count bits : ℕ) → Type 0
+HasMarks is_left choices color from count bits =
+    (i : ℕ) → i < count → from + i < length choices → side is_left (at choices (from + i)) ≡ color
+    → test_bit bits i ≡ true
+
+abbrev pub HasRows : Bool → List Placement → (color count : ℕ) → List ℕ → Type 0
+HasRows is_left choices color count words =
+    (length words ≡ count)
+    × ((word : ℕ) → word < count → HasMarks is_left choices color (word * 64) 64 (get_or words word 0))
+
+abbrev pub IsRow : Bool → List Placement → (color : ℕ) → List ℕ → Type 0
+IsRow is_left choices color words = HasRows is_left choices color (length choices / 64 + 1) words
+
+abbrev pub HasColors : Bool → List Placement → (count : ℕ) → List (List ℕ) → Type 0
+HasColors is_left choices count rows =
+    (length rows ≡ count) × ((color : ℕ) → color < count → IsRow is_left choices color (get_or rows color []))
+
+abbrev pub IsTable : Bool → List Placement → List (List ℕ) → Type 0
+IsTable is_left choices rows = HasColors is_left choices 256 rows
