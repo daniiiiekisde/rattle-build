@@ -1,0 +1,190 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8"><title>Explicador de contratos</title>
+<meta name="claude:search" content="Explica en español qué promete una función escrita en Rattle, el lenguaje verificado de Anthropic. Se rellena una factura con IVA, se propone un total y la página dice qué promesas del contrato cumple y cuáles no. También avisa de contratos flojos y deja editarlos. Página blanca y verde, tipo comprobador o traductor de especificaciones formales.">
+<meta name="viewport" content="width=device-width">
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;600&family=Space+Grotesk:wght@500&display=swap">
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#fff,#07130d);--ink:light-dark(#0b0b10,#eef7f1);--soft:light-dark(#50545c,#a9bdb1);--mist:light-dark(#eafaf2,#0e2419);--line:light-dark(#c9d8d0,#2b4a39);--field:light-dark(#fff,#07130d);--green:#00a862;--ok:light-dark(#00703f,#4fdc9c);--bad:light-dark(#b3152c,#ff8b96)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.55 Inter,system-ui,sans-serif;overflow-x:clip}
+h1,h2,h3,.verdict{font-family:"Space Grotesk",Inter,sans-serif;font-weight:500;line-height:1.1;margin:0;text-wrap:balance}
+h1{font-size:clamp(32px,5vw,48px)}h2{font-size:28px;margin-bottom:16px}h3{font-size:19px;margin-bottom:8px}
+p{margin:8px 0;max-width:68ch}
+.band{padding-block:clamp(24px,4vw,48px);padding-inline:max(16px,calc((100% - 1200px)/2))}
+.two{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,330px),1fr));gap:clamp(24px,4vw,56px);align-items:start}
+.work{background:var(--green);color:#0b0b10}
+.sheet{background:var(--bg);color:var(--ink);border-radius:6px;padding:clamp(16px,2.5vw,28px)}
+.mist{background:var(--mist)}
+label{display:block;font-size:14px;color:var(--soft)}
+input,select,textarea,button{font:inherit;color:var(--ink);background:var(--field);border:1px solid var(--line);border-radius:5px;min-height:44px;padding:8px 10px;width:100%}
+textarea{font:14px/1.5 ui-monospace,Consolas,monospace;min-height:300px;white-space:pre;overflow:auto;resize:vertical}
+button{cursor:pointer;width:auto;padding-inline:14px}button:hover{border-color:var(--ok)}
+button[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+:focus-visible{outline:3px solid light-dark(#0b0b10,#fff);outline-offset:2px}
+.row{display:grid;grid-template-columns:1fr 1fr 44px;gap:8px;align-items:end;margin-bottom:8px}.row button{padding:0;width:44px}
+.three{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:12px}.three input{font-size:18px;font-weight:600}
+.buttons{display:flex;flex-wrap:wrap;gap:8px;margin-block:12px}
+.verdict{font-size:clamp(28px,4vw,40px);margin-bottom:12px}
+ul{list-style:none;margin:0;padding:0}ul ul{padding-left:22px}
+li{padding:5px 0 5px 28px;position:relative}
+li::before{content:"·";position:absolute;left:6px;font-weight:600}
+li.ok::before{content:"✓";color:var(--ok)}li.bad::before{content:"✗";color:var(--bad)}li.bad{color:var(--bad)}li.bad:has(ul){color:inherit}
+li.warn::before{content:"!";color:var(--bad)}
+code{font:.92em ui-monospace,Consolas,monospace;overflow-wrap:anywhere}
+small,.small{font-size:14px;color:var(--soft)}
+.sheet+.sheet{margin-top:16px}
+pre{overflow-x:auto;font:14px/1.5 ui-monospace,Consolas,monospace;margin:8px 0}
+summary{cursor:pointer;min-height:44px;display:flex;align-items:center;font-weight:600}
+a{color:inherit}
+[hidden]{display:none!important}
+</style></head><body>
+<header class="band"><h1>Qué promete de verdad esta función</h1>
+<p>Rattle demuestra que el código cumple su contrato, pero alguien tiene que leer ese contrato. Aquí está traducido, y puedes probarlo con una factura.</p>
+<label for="fn">Función</label><select id="fn" style="max-width:320px"></select></header>
+
+<section class="band work"><div class="two">
+<div class="sheet" id="invoice"><h2>Una factura</h2><div id="lines"></div>
+<button id="add" type="button">Añadir línea</button>
+<div style="margin-top:12px"><label for="rate">Tipo de IVA</label><select id="rate"><option value="General">General, 21 %</option><option value="Reduced">Reducido, 10 %</option><option value="SuperReduced">Superreducido, 4 %</option></select></div>
+<h3 style="margin-top:22px">El resultado que quieres comprobar</h3>
+<label for="how">Calculado así</label><select id="how"><option value="">Como lo hace el código</option><option value="truncar">Quitando los decimales del IVA</option><option value="medio_baja">Bajando el medio céntimo</option><option value="sin_cantidad">Olvidando la cantidad</option><option value="rechazar">Rechazando la factura</option><option value="mano">A mano</option></select>
+<div class="three" id="claimed"><div><label for="base">Base</label><input id="base" inputmode="decimal"></div><div><label for="vat">IVA</label><input id="vat" inputmode="decimal"></div><div><label for="total">Total</label><input id="total" inputmode="decimal"></div></div>
+<p class="small">Datos de ejemplo. Importes en euros.</p></div>
+<div><div class="sheet" id="checked" aria-live="polite"><p class="verdict" id="verdict"></p><div id="others"></div></div>
+<div class="sheet"><h2>Lo que promete</h2><div id="promises"></div></div></div>
+</div></section>
+
+<section class="band"><div class="two"><div><h2>Avisos sobre el contrato</h2><div id="warnings"></div></div>
+<div><h2>Palabras que usa</h2><div id="words"></div></div></div></section>
+
+<section class="band mist"><h2>Cambia el contrato y mira qué pasa</h2>
+<p>Una demostración pasa igual aunque el contrato prometa poco. Prueba uno más flojo, edítalo o pega el tuyo.</p>
+<div class="buttons" id="presets"></div>
+<div class="two"><div><label for="code">Código con sus contratos (.rt)</label><textarea id="code" spellcheck="false"></textarea></div>
+<div><label for="specs">Definiciones (specs/Lib.antt)</label><textarea id="specs" spellcheck="false"></textarea></div></div></section>
+
+<section class="band"><h2>Lo que esta página no comprueba</h2><ul>
+<li>No demuestra nada. Eso lo hace Rattle; aquí solo se traduce el contrato y se prueba con los datos que escribes.</li>
+<li>Usa reglas fijas, sin IA. Lo que no reconoce lo deja sin traducir y lo dice.</li>
+<li>Los nombres en español, como «la base», los ha puesto una persona. «Ver el original» enseña los del código.</li>
+<li>Buscar otros resultados aceptados es una prueba con valores cercanos, no una garantía de que no haya más.</li>
+<li>El paso del código fuente a la representación interna de Rattle no está demostrado.</li></ul></section>
+
+<script>/*NUCLEO*/</script>
+<script>
+{
+const CODE = /*CODE*/'', SPECS = /*SPECS*/'', WORDS = /*WORDS*/{};
+const X = Explicador, $ = id => document.getElementById(id);
+const esc = s => String(s).replace(/[&<>"']/g, c => `&#${c.charCodeAt(0)};`);
+const rich = s => esc(s).replace(/`([^`]*)`/g, '<code>$1</code>');
+const PRESETS = {
+  original: ['Original', c => c, s => s],
+  redondeo: ['Sin límite inferior del IVA', c => c, s => s.replace(' × (base * percent + 50 < 100 * vat + 100)', '')],
+  total: ['Sin hablar del total', c => c, s => s.replace(' × (it.total ≡ it.base + it.vat)', '')],
+  rechazo: ['Sin decir cuándo rechaza', c => c.replace(/^.*ensures refused.*\n/m, ''), s => s],
+};
+const PERCENT = { General: 21n, Reduced: 10n, SuperReduced: 4n }, LIMIT = 10n ** 12n;
+let S = { lines: [['12,50', '2'], ['3,95', '1']], rate: 'Reduced', how: '', hand: ['', '', ''], code: CODE, specs: SPECS, preset: 'original', fn: 'bill' };
+
+const cents = t => { const m = t.trim().replace(/\.(?=\d{3}(\D|$))/g, '').replace(',', '.').match(/^(\d+)(?:\.(\d{1,2}))?$/); return m ? BigInt(m[1]) * 100n + BigInt((m[2] ?? '').padEnd(2, '0')) : null; };
+const euros = v => `${X.number(v / 100n)},${String(v % 100n).padStart(2, '0')}`;
+const whole = t => /^\s*\d+\s*$/.test(t) ? BigInt(t) : null;
+
+// Lo que haría el código, y las maneras de equivocarse.
+function compute(lines, rate, how) {
+  if (how === 'rechazar') return { tag: 'None' };
+  let base = 0n;
+  for (const l of lines) { base += how === 'sin_cantidad' ? l.price : l.price * l.quantity; if (base > LIMIT) return { tag: 'None' }; }
+  const vat = (base * PERCENT[rate] + (how === 'truncar' ? 0n : how === 'medio_baja' ? 49n : 50n)) / 100n;
+  return { tag: 'Some', v: { base, vat, total: base + vat } };
+}
+
+function drawLines() {
+  $('lines').innerHTML = S.lines.map(([p, q], i) => `<div class="row"><div><label for="p${i}">Precio</label><input id="p${i}" inputmode="decimal" data-i="${i}" data-f="0" value="${esc(p)}"></div><div><label for="q${i}">Cantidad</label><input id="q${i}" inputmode="numeric" data-i="${i}" data-f="1" value="${esc(q)}"></div><button type="button" data-del="${i}" aria-label="Quitar línea ${i + 1}">✕</button></div>`).join('');
+}
+
+function tree(items, crate, env) {
+  return `<ul>${items.map(i => {
+    const it = env && i.tree ? X.holds(crate, i.tree, env) : null;
+    return `<li class="${it === true ? 'ok' : it === false ? 'bad' : ''}">${rich(i.text)}${i.items ? tree(i.items, crate, env) : ''}</li>`;
+  }).join('')}</ul>`;
+}
+
+function draw() {
+  const crate = X.readCrate(S.code, S.specs, WORDS), names = crate.fns.filter(f => f.clauses.length || f.name === S.fn).map(f => f.name);
+  if (!names.includes(S.fn)) S.fn = names.includes('bill') ? 'bill' : names.at(-1);
+  $('fn').innerHTML = names.map(n => `<option${n === S.fn ? ' selected' : ''}>${esc(n)}</option>`).join('');
+  for (const b of $('presets').children) b.setAttribute('aria-pressed', b.dataset.p === S.preset);
+  const fn = crate.fns.find(f => f.name === S.fn);
+  if (!fn) {
+    $('invoice').hidden = $('checked').hidden = true;
+    $('promises').innerHTML = '<p>No encuentro ninguna función con contrato en el código.</p>'; $('warnings').innerHTML = $('words').innerHTML = '';
+    return;
+  }
+  const isBill = fn.params.map(p => p.name).join() === 'lines,rate' && ['base', 'vat', 'total'].every(f => crate.structs.Bill?.some(x => x.name === f));
+  $('invoice').hidden = $('checked').hidden = !isBill;
+
+  let env = null;
+  if (isBill) {
+    const lines = S.lines.map(([p, q]) => ({ price: cents(p), quantity: whole(q) }));
+    const good = lines.every(l => l.price !== null && l.quantity !== null && l.price < 2n ** 32n && l.quantity < 2n ** 32n);
+    let result = null;
+    if (good && S.how !== 'mano') {
+      result = compute(lines, S.rate, S.how);
+      ['base', 'vat', 'total'].forEach((f, i) => { S.hand[i] = result.v ? euros(result.v[f]) : ''; $(f).value = S.hand[i]; $(f).placeholder = result.v ? '' : 'ninguno'; });
+    } else if (good) {
+      const v = S.hand.map(cents);
+      if (v.every(x => x !== null)) result = { tag: 'Some', v: { base: v[0], vat: v[1], total: v[2] } };
+    }
+    if (result) env = { lines, rate: { tag: S.rate }, result };
+    if (!env) { $('verdict').textContent = good ? 'Escribe base, IVA y total' : 'Revisa las líneas'; $('others').innerHTML = good ? '<p>Con el formato 12,50.</p>' : '<p>El precio va como 12,50 y la cantidad es un número entero.</p>'; }
+    else {
+      const it = X.accepts(crate, fn, env);
+      $('verdict').textContent = it === null ? 'No sé comprobar este contrato' : it ? 'El contrato lo acepta' : 'El contrato lo rechaza';
+      $('verdict').style.color = it === false ? 'var(--bad)' : it ? 'var(--ok)' : '';
+      const more = it ? X.others(crate, fn, env) : [];
+      const label = { base: 'base', vat: 'IVA', total: 'total' }, one = m => m.value === null ? 'no dar ningún total' : (m.also ? [m, m.also] : [m]).sort((a, b) => 'bvt'.indexOf(a.field[0]) - 'bvt'.indexOf(b.field[0])).map(x => `${label[x.field]} de ${euros(x.value)} €`).join(' y ');
+      $('others').innerHTML = it === null ? '<p>Usa algo que esta página no sabe calcular.</p>' : !it ? '<p>Un código que diera este resultado no pasaría la demostración. Las promesas que fallan están marcadas con ✗.</p>'
+        : more.length ? `<p><b>Cuidado: también aceptaría otros resultados</b> para la misma factura:</p><ul>${more.slice(0, 5).map(m => `<li class="warn">${esc(one(m))}</li>`).join('')}</ul>${more.length > 5 ? `<p class="small">Y ${more.length - 5} más de los que he probado.</p>` : ''}`
+        : '<p>He probado otros resultados cercanos para esta factura y no acepta ninguno.</p>';
+    }
+  }
+
+  const ex = X.explainer(crate, fn);
+  const say = kind => fn.clauses.filter(c => c.kind === kind).map(c => {
+    if (!c.tree) return `<ul><li class="warn">No sé traducir esto (${esc(c.error)}): <code>${esc(c.text)}</code></li></ul>`;
+    const it = ex.claim(c.tree), at = env && { ...env, ...(env.result.v ? { it: env.result.v } : {}) };
+    // Una promesa sobre el otro caso (Some o None) se cumple sin decir nada, así que no se desglosa.
+    const idle = env && c.tree.op !== undefined && /None/.test(X.show(c.tree.a ?? c.tree)) && env.result.tag !== 'None' || env && c.tree.k === 'all' && env.result.tag === 'None';
+    const top = env ? X.holds(crate, c.tree, env) : null;
+    return `<ul><li class="${top === true ? 'ok' : top === false ? 'bad' : ''}">${rich(it.text)}${idle ? ' <small>(no es el caso de este resultado)</small>' : ''}${it.items ? tree(it.items, crate, idle ? null : at) : ''}${it.unsure.length ? `<ul><li class="warn">Sin explicar: ${it.unsure.map(u => `<code>${esc(u)}</code>`).join(', ')}</li></ul>` : ''}<details><summary>Ver el original</summary><pre>${esc(c.text)}</pre></details></li></ul>`;
+  }).join('');
+  const needs = say('requires'), gives = say('ensures');
+  $('promises').innerHTML = (fn.doc ? `<p class="small">Comentario del autor, que nadie comprueba: «${rich(fn.doc)}»</p>` : '') + (needs ? `<h3>Exige a quien la llama</h3>${needs}<h3>Promete</h3>` : '') + (gives || '<p>No promete nada sobre lo que devuelve.</p>') + (fn.total ? '<ul><li>Siempre termina y no aborta.</li></ul>' : '');
+  const notes = X.warnings(crate, fn);
+  $('warnings').innerHTML = notes.length ? `<ul>${notes.map(n => `<li class="warn">${rich(n.text)}</li>`).join('')}</ul>` : '<p>Ninguno. Habla de todos los argumentos y de todos los campos del resultado. Eso no basta para saber si es el contrato que querías: léelo.</p>';
+  const words = X.reach(crate, fn.clauses.map(c => c.tree), fn.params.map(p => p.name)).filter(n => !crate.defs[n].isClaim || crate.defs[n].rules.length !== 1).map(n => X.explainDef(crate, n));
+  $('words').innerHTML = words.length ? words.map(w => tree(w.rules)).join('') : '<p>Ninguna definición propia.</p>';
+}
+
+function start(saved) {
+  if (saved?.S) S = { ...S, ...saved.S };
+  $('presets').innerHTML = Object.entries(PRESETS).map(([k, [n]]) => `<button type="button" data-p="${k}">${n}</button>`).join('');
+  $('rate').value = S.rate; $('how').value = S.how; $('code').value = S.code; $('specs').value = S.specs;
+  ['base', 'vat', 'total'].forEach((f, i) => $(f).value = S.hand[i]);
+  drawLines(); draw();
+  $('lines').addEventListener('input', e => { S.lines[e.target.dataset.i][e.target.dataset.f] = e.target.value; draw(); });
+  $('lines').addEventListener('click', e => { const i = e.target.dataset.del; if (i !== undefined) { S.lines.splice(i, 1); drawLines(); draw(); $('add').focus(); } });
+  $('add').addEventListener('click', () => { S.lines.push(['1,00', '1']); drawLines(); draw(); $(`p${S.lines.length - 1}`).focus(); });
+  $('rate').addEventListener('change', e => { S.rate = e.target.value; draw(); });
+  $('how').addEventListener('change', e => { S.how = e.target.value; draw(); });
+  ['base', 'vat', 'total'].forEach((f, i) => $(f).addEventListener('input', e => { S.how = 'mano'; $('how').value = 'mano'; S.hand[i] = e.target.value; draw(); }));
+  $('fn').addEventListener('change', e => { S.fn = e.target.value; draw(); });
+  $('presets').addEventListener('click', e => { const p = e.target.dataset.p; if (!p) return; S.preset = p; S.code = $('code').value = PRESETS[p][1](CODE); S.specs = $('specs').value = PRESETS[p][2](SPECS); draw(); });
+  for (const id of ['code', 'specs']) $(id).addEventListener('input', e => { S[id] = e.target.value; S.preset = ''; draw(); });
+}
+window.claude?.hot?.snapshot(() => ({ S }));
+window.claude?.hot?.ready ? window.claude.hot.ready(start) : start(window.claude?.hot?.data ?? {});
+}
+</script></body></html>

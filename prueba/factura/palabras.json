@@ -1,0 +1,6 @@
+{
+  "lines": "las líneas", "rate": "el tipo de IVA", "line": "la línea", "rest": "el resto",
+  "base": "la base", "vat": "el IVA", "total": "el total", "price": "el precio", "quantity": "la cantidad",
+  "sum": "suma", "percent": "porcentaje", "LIMIT": "el límite",
+  "General": "general", "Reduced": "reducido", "SuperReduced": "superreducido"
+}
