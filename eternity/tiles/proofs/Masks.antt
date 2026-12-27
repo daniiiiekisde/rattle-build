@@ -1,16 +1,19 @@
 -- Saltarse las opciones que no tienen bit no pierde ninguna solución.
 
-from Prim.Native.Nat use bit_and, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
+from Prim.Native.Nat use bit_and, bit_or, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.core.specs.Numbers.Bits use TrailingZeros
-from Rattle.tiles.specs.Search use IsRow, at, beside, fits, over, side, tries
+from Rattle.tiles.specs.Search use HasMarks, IsRow, at, beside, fits, over, side, tries
 from Rattle.tiles.types use Placement
 from native.Bits use
-    test_bit, test_bit-bit_and, test_bit-div-two-pow, test_bit-mod-two-pow, test_bit_def, test_bit_of_lt-two-pow,
-    zero-test_bit
-from native.List use drop, drop-nil, drop_of_length-le, get_or, length
-from std.Bool use Bool, cond, false, true
+    digit_laws, one-test_bit, test_bit, test_bit-bit_and, test_bit-bit_or, test_bit-div-two-pow, test_bit-mod-two-pow,
+    test_bit_def, test_bit_of_lt-two-pow, zero-test_bit
+from native.Bool use eqb
+from native.List use drop, drop-nil, drop_of_length-le, get_elem?, get_or, length, length-append
+from std.Bool use Bool, cond, false, true, ◌||◌
 from std.List use List, [], ◌++◌, ◌∷◌
-from std.Path use ap, refl, sym, ◌∙◌, ◌≡◌
+from std.Logic use inl, inr, ◌⊎◌
+from std.Option use some
+from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
 mod _ (width cells : ℕ) (next : List Placement → List (List Placement)) (path : List Placement) where
   abbrev Rest : ℕ → List Placement → List (List Placement)
@@ -108,3 +111,58 @@ mod _ (width cells : ℕ) (path choices : List Placement) where
       let is : from + (k - from) ≡ k = omega in
       let has = all (k - from) omega omega (ap (λ n. fits width cells path (at choices n)) is ∙ fit) in
       grind (has, ap (λ n. test_bit n (k - from)) none, zero-test_bit (k - from))
+
+-- Cómo se llenan las tablas.
+
+pub push_all : {A : Type 0} (P : ℕ → A → Type 0) (d : A) (count : ℕ) (xs : List A) (x : A)
+    → (length xs ≡ count) × ((k : ℕ) → k < count → P k (get_or xs k d)) → P count x
+    → (length (xs ++ [ x ]) ≡ count + 1) × ((k : ℕ) → k < count + 1 → P k (get_or (xs ++ [ x ]) k d))
+push_all P d count xs x (long, all) new =
+    (length-append xs [ x ] ∙ omega long,
+      λ k below.
+        let cases : (k < count) ⊎ (k ≡ count) = omega in
+        elim cases [
+          | inl early ↦ subst (P k) (sym (earlier xs x k d (omega (early, long)))) (all k early)
+          | inr last ↦
+              subst (P k) (sym (at_end xs x k d (last ∙ sym long))) (subst (λ n. P n x) (sym last) new)
+        ])
+  where
+    earlier : {A : Type 0} (xs : List A) (x : A) (k : ℕ) (d : A) → k < length xs → get_or (xs ++ [ x ]) k d ≡ get_or xs k d
+    earlier [] x k d inside = absurd omega
+    earlier (y ∷ xs) x zero d inside = refl
+    earlier (y ∷ xs) x (suc k) d inside = earlier xs x k d omega
+
+    at_end : {A : Type 0} (xs : List A) (x : A) (k : ℕ) (d : A) → k ≡ length xs → get_or (xs ++ [ x ]) k d ≡ x
+    at_end [] x zero d is = refl
+    at_end [] x (suc k) d is = absurd omega
+    at_end (y ∷ xs) x zero d is = absurd omega
+    at_end (y ∷ xs) x (suc k) d is = at_end xs x k d omega
+
+pub mark_more : (is_left : Bool) (choices : List Placement) (color from i bits new : ℕ) → i < 64
+    → HasMarks is_left choices color from i bits
+    → (new ≡ bit_or bits (1 * 2 ^ i % 2 ^ 64))
+        ⊎ ((new ≡ bits) × (from + i < length choices → side is_left (at choices (from + i)) ≡ color → ⊥))
+    → HasMarks is_left choices color from (i + 1) new
+mark_more is_left choices color from i bits new small old change j below there same =
+    let cases : (j < i) ⊎ (j ≡ i) = omega in
+    elim change [
+      | inl set ↦
+          let bit : test_bit new j ≡ (test_bit bits j || eqb j i) =
+            ap (λ n. test_bit n j) set ∙ test_bit-bit_or bits (1 * 2 ^ i % 2 ^ 64) j
+              ∙ ap (λ b. test_bit bits j || b) (one_bit i j small) in
+          elim cases [ inl early ↦ grind (bit, old j early there same) | inr last ↦ grind (bit, last) ]
+      | inr (kept, other) ↦
+          elim cases [
+            | inl early ↦ ap (λ n. test_bit n j) kept ∙ old j early there same
+            | inr last ↦
+                absurd (other (omega (last, there)) (ap (λ n. side is_left (at choices (from + n))) (sym last) ∙ same))
+          ]
+    ]
+  where
+    one_bit : (k j : ℕ) → k < 64 → test_bit (1 * 2 ^ k % 2 ^ 64) j ≡ eqb j k
+    one_bit k j fits = simp (digit_laws, one-test_bit) grind_qf
+
+pub what_is_at : (choices : List Placement) (k : ℕ) (it : Placement) → get_elem? choices k ≡ some it → it ≡ at choices k
+what_is_at [] k it found = absurd (grind (found))
+what_is_at (x ∷ xs) zero it found = grind (found)
+what_is_at (x ∷ xs) (suc k) it found = what_is_at xs k it found

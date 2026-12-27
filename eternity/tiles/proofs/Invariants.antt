@@ -26,12 +26,12 @@ extend = record {
       let next = solutions now.width now.cells now.choices.now (now.cells - length now.args.path.old - 1) in
       (now.path.old ≡ now.args.path.old)
       × (length now.args.path.old < now.cells)
-      × (now.word < length now.choices.now / 64 + 1)
-      × (now.at ≤ (now.word + 1) * 64)
-      × Covers now.width now.cells now.args.path.old now.choices.now now.at ((now.word + 1) * 64) now.bits
+      × (now.word-2 < length now.choices.now / 64 + 1)
+      × (now.at ≤ (now.word-2 + 1) * 64)
+      × Covers now.width now.cells now.args.path.old now.choices.now now.at ((now.word-2 + 1) * 64) now.bits
       × (now.found.old ++ tries now.width now.cells next now.args.path.old (drop now.at now.choices.now)
           ≡ now.args.found.old ++ tries now.width now.cells next now.args.path.old now.choices.now);
-  bits-measure = λ now. (now.word + 1) * 64 - now.at;
+  bits-measure = λ now. (now.word-2 + 1) * 64 - now.at;
 }
 
 abbrev pub table {𝓁} : table-given {𝓁, _}

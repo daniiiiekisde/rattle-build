@@ -8,8 +8,17 @@ from Rattle.core.specs.Lemmas.Auto use with_elements, with_powers
 from Rattle.tiles.crate.needs use solve-returns-clause-all-goal, solve-returns-clause-once-goal, solve-returns-clause-only-goal
 from Rattle.tiles.crate.proofs.Complete use finds_all, finds_once, finds_only, solutions-step
 from Rattle.tiles.specs use HasNoRepeats, IsIn
-from std.List use append-nil, append_assoc
-from std.Path use subst, sym, ◌∙◌
+from std.List use [], append-nil, append_assoc
+from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌/◌, ◌≤◌
+from Rattle.tiles.crate.needs use
+    marks-loop-i-preserved-goal, row-loop-word-preserved-goal, table-loop-color-preserved-goal
+from Rattle.tiles.crate.proofs.Masks use mark_more, push_all, what_is_at
+from Rattle.tiles.specs.Search use HasColors, HasMarks, HasRows, IsRow, side
+from RattleLanguage.Target use address_space
+from native.List use length
+from std.Logic use inl, inr
 
 pub ruleset default_tactic = (with_elements, with_powers, append-nil, append_assoc, solutions-step)
 
@@ -24,3 +33,53 @@ solve-returns-clause-only known board found =
 pub solve-returns-clause-once {𝓁} : solve-returns-clause-once-goal {𝓁}
 solve-returns-clause-once known =
     subst HasNoRepeats (sym grind_qf) (finds_once known.args.width known.args.height known.args.pieces.now)
+
+-- Las tablas.
+
+pub table-loop-color-preserved {𝓁} : table-loop-color-preserved-goal {𝓁}
+table-loop-color-preserved known =
+    let (_, so_far) = known.loop-color.invariant in
+    let choices = known.args.choices.now in
+    let color = known.loop-color.color in
+    let next : color + 1 ≡ (color + 1) % address_space known.target =
+      omega (known.loop-color-test.is, known.wide_words.address_space) in
+    let full = push_all (IsRow known.args.is_left choices) [] color known.loop-color.rows known.row.result
+      so_far known.row.ensures.value in
+    subst (λ n. (n ≤ 256) × HasColors known.args.is_left choices n known.borrow-push.new) next
+      (omega (known.loop-color-test.is),
+        subst (HasColors known.args.is_left choices (color + 1)) (sym known.push.ensures.value) full)
+
+pub row-loop-word-preserved {𝓁} : row-loop-word-preserved-goal {𝓁}
+row-loop-word-preserved known =
+    let (_, so_far) = known.loop-word.invariant in
+    let choices = known.args.choices.now in
+    let word = known.loop-word.word in
+    let next : word + 1 ≡ (word + 1) % address_space known.target =
+      omega (known.loop-word-test.is, known.ranges-loop-word.word-end) in
+    let full = push_all (λ k. HasMarks known.args.is_left choices known.args.color (k * 64) 64) 0 word
+      known.loop-word.words known.marks.result so_far known.marks.ensures.value in
+    subst (λ n. (n ≤ length choices / 64 + 1) × HasRows known.args.is_left choices known.args.color n known.borrow-push.new) next
+      (omega (known.loop-word-test.is, known.len.ensures.value),
+        subst (HasRows known.args.is_left choices known.args.color (word + 1)) (sym known.push.ensures.value) full)
+
+pub marks-loop-i-preserved {𝓁} : marks-loop-i-preserved-goal {𝓁}
+marks-loop-i-preserved known =
+    let (_, so_far) = known.loop-i.invariant in
+    let choices = known.args.choices.now in
+    let i = known.loop-i.i in
+    let next : i + 1 ≡ (i + 1) % address_space known.target =
+      omega (known.loop-i-test.is, known.wide_words.address_space) in
+    let full = mark_more known.args.is_left choices known.args.color known.args.from i known.loop-i.bits
+      known.after-if-i-len.bits known.loop-i-test.is so_far
+      (elim known.after-if-i-len.branch [
+        | inl way ↦ inl (way.bits-is ∙ way.bits.is)
+        | inr way ↦ inr (way.bits-is, λ inside same.
+            elim way.not-then-i-len.branch [
+              | inl past ↦ absurd (omega (past.if-i-len.is, inside, known.len.ensures.value))
+              | inr other ↦
+                  let is = what_is_at choices (known.args.from + i) other.element-choices.value other.element-choices.is in
+                  other.if-side-color.is (other.side.ensures.value ∙ ap (side known.args.is_left) is ∙ same)
+            ])
+      ]) in
+    subst (λ n. (n ≤ 64) × HasMarks known.args.is_left choices known.args.color known.args.from n known.after-if-i-len.bits) next
+      (omega (known.loop-i-test.is), full)
