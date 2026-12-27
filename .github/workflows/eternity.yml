@@ -1,0 +1,45 @@
+name: Prove the Eternity II solver
+on:
+  workflow_dispatch:
+  push:
+    branches: [eternity-6x6]
+    paths: [.github/workflows/eternity.yml, eternity/**]
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: eternity-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  prove:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+      - name: Fetch Rattle's sources
+        run: |
+          git init -q rattle-src
+          git -C rattle-src fetch -q --depth 1 https://github.com/anthropics/rattle.git 3237c1496bb7566637d2bacf51c67d8c984d4e56
+          git -C rattle-src checkout -q --detach FETCH_HEAD
+      - name: Take the compiler that this repository built
+        uses: actions/download-artifact@v4
+        with:
+          name: rattle-3237c1496
+          path: compiler
+          run-id: 51947765158
+          github-token: ${{ github.token }}
+      - name: Check and install it
+        run: |
+          echo "f33002fbf311d44a0c1d4df229dbcbed5bdb06e401a992fb12f615fdc35747e0  compiler/rattle" | sha256sum -c
+          install -D -m 755 compiler/rattle rattle-src/rattle/build/rattle
+          sudo fallocate -l 8G /mnt/extra-swap && sudo chmod 600 /mnt/extra-swap
+          sudo mkswap /mnt/extra-swap >/dev/null && sudo swapon /mnt/extra-swap
+          free -g; df -h /; which bazel bazelisk || true
+          echo "build --disk_cache=$HOME/bazel-disk" > eternity/user.bazelrc
+      - uses: actions/cache/restore@v4
+        with:
+          path: ~/bazel-disk
+          key: proofs-${{ github.run_id }}
+          restore-keys: proofs-
+      - name: Prove, test and break it
+        run: bash eternity/check.sh

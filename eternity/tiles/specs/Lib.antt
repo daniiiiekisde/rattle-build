@@ -1,0 +1,49 @@
+-- Lo que una persona tiene que leer para saber qué promete `solve`.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.tiles.types use Piece, Placement
+from native.List use get_or, length
+from std.List use List, [], ◌∷◌
+from std.Logic use ◌⊎◌, ◌≢◌
+from std.Path use ◌≡◌
+
+pub mod Search
+pub from Search use *
+
+-- `it` está en la lista.
+abbrev pub IsIn : {A : Type 0} → A → List A → Type 0
+IsIn it [] = ⊥
+IsIn it (x ∷ rest) = (it ≡ x) ⊎ IsIn it rest
+
+-- La lista no repite nada.
+abbrev pub HasNoRepeats : {A : Type 0} → List A → Type 0
+HasNoRepeats [] = Unit
+HasNoRepeats (x ∷ rest) = (IsIn x rest → ⊥) × HasNoRepeats rest
+
+-- `it` es una de las piezas, con uno de sus cuatro giros.
+abbrev pub IsOneOf : List Piece → Placement → Type 0
+IsOneOf pieces it =
+    (it.piece < length pieces) × (it.turns < 4) × (it.sides ≡ turned it.turns (get_or pieces it.piece blank))
+
+-- El 0 es el gris. Un lado es gris justo cuando da al borde del tablero.
+abbrev pub IsGreyOnlyIf : (is_edge : Type 0) (side : ℕ) → Type 0
+IsGreyOnlyIf is_edge side = (is_edge → side ≡ 0) × ((is_edge → ⊥) → side ≢ 0)
+
+-- La casilla `k` está bien. Van por filas, así que `k % width` es la columna, `k - 1` la casilla de la
+-- izquierda y `k - width` la de encima. `at board k` es lo que hay en la casilla `k`.
+abbrev pub IsRightAt : (width cells : ℕ) → List Piece → List Placement → (k : ℕ) → Type 0
+IsRightAt width cells pieces board k =
+    IsOneOf pieces (at board k)
+    × ((earlier : ℕ) → earlier < k → (at board earlier).piece ≢ (at board k).piece)
+    × IsGreyOnlyIf (k % width ≡ 0) (at board k).sides.left
+    × IsGreyOnlyIf (k < width) (at board k).sides.top
+    × IsGreyOnlyIf (k % width + 1 ≡ width) (at board k).sides.right
+    × IsGreyOnlyIf (cells ≤ k + width) (at board k).sides.bottom
+    × (k % width ≢ 0 → (at board k).sides.left ≡ (at board (k - 1)).sides.right)
+    × (width ≤ k → (at board k).sides.top ≡ (at board (k - width)).sides.bottom)
+
+-- El tablero está lleno y todas sus casillas están bien. Si hay tantas piezas como casillas, las usa todas,
+-- porque no repite ninguna.
+abbrev pub IsSolution : (width height : ℕ) → List Piece → List Placement → Type 0
+IsSolution width height pieces board =
+    (length board ≡ width * height) × ((k : ℕ) → k < length board → IsRightAt width (width * height) pieces board k)

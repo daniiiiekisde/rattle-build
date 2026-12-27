@@ -1,0 +1,42 @@
+from RattleGenerated.Prelude use ThisTarget
+mod invariants ⦃this_target : ThisTarget⦄ where
+
+from Prim.Native.Nat use ℕ, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
+from Rattle.tiles.crate.given use copy-given, extend-given, is_unused-given, placements-given
+from Rattle.tiles.specs.Search use is_unused as unused, placements as placed, solutions, tries
+from Rattle.tiles.types use Placement
+from RattleOwnership.References use MutValue, RefValue
+from native.List use length
+from std.List use List, ◌++◌
+from std.Path use ◌≡◌
+
+-- Lo que ya está en `found` y lo que darán las opciones que quedan son, juntos, lo prometido.
+abbrev pub extend {𝓁} : extend-given {𝓁, _}
+extend = record {
+  loop-it = λ now.
+      let next = solutions now.width now.cells now.choices.now (now.cells - length now.args.path.old - 1) in
+      (now.path.old ≡ now.args.path.old)
+      × (length now.args.path.old < now.cells)
+      × (now.found.old ++ tries now.width now.cells next now.args.path.old now.it-iterator
+          ≡ now.args.found.old ++ tries now.width now.cells next now.args.path.old now.choices.now);
+}
+
+abbrev pub extend-size : ℕ → ℕ → RefValue (List Placement) → MutValue (List Placement) → MutValue (List (List Placement)) → ℕ
+extend-size _ cells _ path _ = cells - length path.old
+
+abbrev pub is_unused {𝓁} : is_unused-given {𝓁, _}
+is_unused = record {
+  loop-it = λ now. unused now.it-iterator now.piece ≡ unused now.path.now now.piece;
+}
+
+abbrev pub placements {𝓁} : placements-given {𝓁, _}
+placements = record {
+  loop-piece = λ now.
+      (now.all ++ placed now.i now.piece-iterator ≡ placed 0 now.pieces.now)
+      × (now.i + length now.piece-iterator ≤ length now.pieces.now);
+}
+
+abbrev pub copy {𝓁} : copy-given {𝓁, _}
+copy = record {
+  loop-it = λ now. now.copied ++ now.it-iterator ≡ now.path.now;
+}

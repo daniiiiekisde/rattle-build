@@ -1,0 +1,7 @@
+"""Un buscador para puzles como Eternity II, demostrado con Rattle. `check.sh` pone las fuentes de Rattle en ../rattle-src."""
+
+bazel_dep(name = "rattle")
+local_path_override(
+    module_name = "rattle",
+    path = "../rattle-src/rattle",
+)

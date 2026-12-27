@@ -1,0 +1,70 @@
+-- Las definiciones que calculan. `turned`, `at` y `blank` son parte de lo que promete `solve`. El resto dice
+-- qué hace cada función del buscador, y `proofs/Complete.antt` demuestra que eso da todas las soluciones.
+
+from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌+◌, ◌-◌
+from Rattle.tiles.types use Piece, Placement
+from native.Bool use eqb, leb, ltb
+from native.List use get_or, length
+from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
+from std.List use List, [], ◌++◌, ◌∷◌
+
+abbrev pub blank : Piece
+blank = record { top = 0; right = 0; bottom = 0; left = 0 }
+
+-- Un cuarto de vuelta en el sentido de las agujas del reloj.
+abbrev pub turn : Piece → Piece
+turn piece = record { top = piece.left; right = piece.top; bottom = piece.right; left = piece.bottom }
+
+abbrev pub turned : (turns : ℕ) → Piece → Piece
+turned zero piece = piece
+turned (suc turns) piece = turn (turned turns piece)
+
+abbrev pub nowhere : Placement
+nowhere = record { piece = 0; turns = 0; sides = blank }
+
+abbrev pub at : List Placement → ℕ → Placement
+at board k = get_or board k nowhere
+
+abbrev pub four : ℕ → Piece → List Placement
+four i piece =
+    record { piece = i; turns = 0; sides = piece }
+    ∷ record { piece = i; turns = 1; sides = turn piece }
+    ∷ record { piece = i; turns = 2; sides = turn (turn piece) }
+    ∷ record { piece = i; turns = 3; sides = turn (turn (turn piece)) }
+    ∷ []
+
+abbrev pub placements : ℕ → List Piece → List Placement
+placements _ [] = []
+placements i (piece ∷ rest) = four i piece ++ placements (i + 1) rest
+
+abbrev pub is_unused : List Placement → ℕ → Bool
+is_unused [] _ = true
+is_unused (it ∷ rest) piece = cond (eqb it.piece piece) false (is_unused rest piece)
+
+abbrev pub grey_only_if : Bool → ℕ → Bool
+grey_only_if is_edge side = cond is_edge (eqb side 0) (not (eqb side 0))
+
+abbrev pub sides_fit : (width cells : ℕ) → List Placement → Piece → Bool
+sides_fit width cells path sides =
+    grey_only_if (eqb (length path % width) 0) sides.left
+    && grey_only_if (ltb (length path) width) sides.top
+    && grey_only_if (eqb (length path % width + 1) width) sides.right
+    && grey_only_if (leb cells (length path + width)) sides.bottom
+    && (eqb (length path % width) 0 || eqb sides.left (at path (length path - 1)).sides.right)
+    && (ltb (length path) width || eqb sides.top (at path (length path - width)).sides.bottom)
+
+abbrev pub fits : (width cells : ℕ) → List Placement → Placement → Bool
+fits width cells path it = sides_fit width cells path it.sides && is_unused path it.piece
+
+-- Prueba cada opción en la casilla siguiente, y `next` sigue desde ahí.
+abbrev pub tries : (width cells : ℕ) → (next : List Placement → List (List Placement))
+    → List Placement → List Placement → List (List Placement)
+tries _ _ _ _ [] = []
+tries width cells next path (it ∷ rest) =
+    cond (fits width cells path it) (next (path ++ [ it ])) [] ++ tries width cells next path rest
+
+-- Los tableros que empiezan por `path` y a los que les faltan `missing` casillas.
+abbrev pub solutions : (width cells : ℕ) → List Placement → (missing : ℕ) → List Placement → List (List Placement)
+solutions _ _ _ zero path = [ path ]
+solutions width cells choices (suc missing) path =
+    tries width cells (solutions width cells choices missing) path choices
