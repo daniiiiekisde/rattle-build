@@ -1,0 +1,8 @@
+# fila,columna,pieza,giros horarios (formato de edge_puzzle, filas/columnas desde 0)
+# Las 5 pistas oficiales de Eternity II. La 249 va con giro 1: edge_puzzle trae 0 por error,
+# lo confirman el tablero "Clues" de e2.bucas.name y el récord de 5 pistas de Riotte (464).
+8,7,139,3
+2,2,208,0
+2,13,255,0
+13,2,181,0
+13,13,249,1
