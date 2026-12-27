@@ -8,16 +8,18 @@ from Rattle.core.specs.Lemmas.Auto use with_elements, with_powers
 from Rattle.tiles.crate.needs use solve-returns-clause-all-goal, solve-returns-clause-once-goal, solve-returns-clause-only-goal
 from Rattle.tiles.crate.proofs.Complete use finds_all, finds_once, finds_only, solutions-step
 from Rattle.tiles.specs use HasNoRepeats, IsIn
-from std.List use [], append-nil, append_assoc, ◌++◌
+from std.Bool use false, true
+from std.List use [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Option use some as Some
 from std.Path use ap, subst, sym, ◌∙◌, ◌≡◌
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.tiles.crate.needs use
     extend-bits-init-goal, extend-bits-preserved-goal, extend-bits-smaller-goal, extend-in_bounds-value-2-goal,
-    extend-in_bounds-value-goal, extend-loop-word-preserved-goal, extend-overflow_add-at-goal, marks-loop-i-preserved-goal, row-loop-word-preserved-goal, table-loop-color-preserved-goal
+    extend-in_bounds-value-goal, extend-returns-then-at-len-clause-found-goal,
+    extend-loop-word-preserved-goal, extend-overflow_add-at-goal, marks-loop-i-preserved-goal, row-loop-word-preserved-goal, table-loop-color-preserved-goal
 from Rattle.tiles.crate.proofs.Masks use
-    Covers, Happened, begins, ends_there, found_at, goes_on, mark_more, moves, push_all, row_of, skips
+    Covers, Happened, begins, ends_there, found_at, goes_on, mark_more, moves, no_more, push_all, row_of, skips
 from Rattle.tiles.specs.Search use
     HasColors, HasMarks, HasRows, IsRow, at, beside, fits, nowhere, over, side, solutions, tries
 from RattleLanguage.Target use address_space
@@ -128,8 +130,12 @@ extend-bits-init known =
     let covers = begins known.args.width known.args.cells path choices known.beside.result known.over.result
       known.element-by_left.value known.element-by_top.value word known.element-value.value known.element-value-2.value
       known.bits.result inside left top is_beside is_over is_a is_b small known.bits.is in
-    (same_path, room, inside, omega (known.at.is),
-      subst (λ n. Covers known.args.width known.args.cells path choices n ((word + 1) * 64) known.bits.result) (sym known.at.is) covers,
+    let is : word + 1 ≡ (word + 1) % address_space known.target =
+      sym (mod-eq_of_lt (omega (known.loop-word-test.is, known.ranges-loop-word.word-end))) in
+    (same_path, room, omega (is, inside), omega (known.at.is, is),
+      subst (λ n. Covers known.args.width known.args.cells path choices known.at.result (n * 64) known.bits.result) is
+        (subst (λ n. Covers known.args.width known.args.cells path choices n ((word + 1) * 64) known.bits.result)
+          (sym known.at.is) covers),
       subst (λ n. known.loop-word.found ++ tries known.args.width known.args.cells
             (solutions known.args.width known.args.cells choices (known.args.cells - length path - 1)) path (drop n choices)
           ≡ known.args.found.old ++ tries known.args.width known.args.cells
@@ -161,14 +167,29 @@ extend-loop-word-preserved known =
     let word = known.loop-word.word in
     let next = solutions width cells choices (cells - length path - 1) in
     let (same_path, room, inside, under, covers, so_far) = known.bits-2.invariant in
-    let skipped = skips width cells next path choices known.bits-2.at ((word + 1) * 64) under
+    let after = (word + 1) % address_space known.target in
+    let skipped = skips width cells next path choices known.bits-2.at (after * 64) under
       (ends_there width cells path choices covers known.bits-test.is) in
-    let is : word + 1 ≡ (word + 1) % address_space known.target =
-      sym (mod-eq_of_lt (omega (known.loop-word-test.is, known.ranges-loop-word.word-end))) in
-    subst (λ n. (known.bits-2.path ≡ path) × (length path < cells) × (n ≤ length choices / 64 + 1)
-          × (known.bits-2.found ++ tries width cells next path (drop (n * 64) choices)
-              ≡ known.args.found.old ++ tries width cells next path choices)) is
-      (same_path, room, omega inside, ap (λ l. known.bits-2.found ++ l) (sym skipped) ∙ so_far)
+    (same_path, room, inside, ap (λ l. known.bits-2.found ++ l) (sym skipped) ∙ so_far)
+
+pub extend-returns-then-at-len-clause-found {𝓁} : extend-returns-then-at-len-clause-found-goal {𝓁}
+extend-returns-then-at-len-clause-found known =
+    let width = known.args.width in
+    let cells = known.args.cells in
+    let choices = known.args.choices.now in
+    let path = known.args.path.old in
+    let missing = cells - length path in
+    let next = solutions width cells choices (missing - 1) in
+    let k = known.bits-2.at + known.trailing_zeros-skip.result in
+    let (_, room, _, _, covers, so_far) = known.bits-2.invariant in
+    let positive : 0 < known.bits-2.bits = omega (known.bits-test.is) in
+    let (_, nothing, _) = moves width cells path choices covers known.trailing_zeros-skip.ensures.value positive in
+    let skipped = skips width cells next path choices known.bits-2.at k omega nothing in
+    let none = no_more width cells next path choices k
+      (omega (known.if-at-len.is, known.at-2.is, known.len-3.ensures.value)) in
+    known.end-found ∙ sym (append-nil known.bits-2.found)
+      ∙ ap (λ l. known.bits-2.found ++ l) (sym (skipped ∙ none)) ∙ so_far
+      ∙ ap (λ l. known.args.found.old ++ l) (sym (solutions-step width cells choices missing path (omega room)))
 
 pub extend-bits-preserved {𝓁} : extend-bits-preserved-goal {𝓁}
 extend-bits-preserved known =
@@ -177,7 +198,7 @@ extend-bits-preserved known =
     let choices = known.args.choices.now in
     let path = known.args.path.old in
     let next = solutions width cells choices (cells - length path - 1) in
-    let end = (known.loop-word.word + 1) * 64 in
+    let end = (known.loop-word.word + 1) % address_space known.target * 64 in
     let total = known.args.found.old ++ tries width cells next path choices in
     let k = known.at-2.result in
     let (same_path, room, inside, under, covers, so_far) = known.bits-2.invariant in
