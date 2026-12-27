@@ -25,7 +25,7 @@ in_right (_ ∷ xs) ys found = inr (in_right xs ys found)
 in_either : {A : Type 0} {x : A} (xs ys : List A) → IsIn x (xs ++ ys) → IsIn x xs ⊎ IsIn x ys
 in_either [] ys found = inr found
 in_either (_ ∷ xs) ys (inl is) = inl (inl is)
-in_either (_ ∷ xs) ys (inr found) = elim in_either xs ys found [ inl it ↦ inl (inr it) | inr it ↦ inr it ]
+in_either (_ ∷ xs) ys (inr found) = elim (in_either xs ys found) [ inl it ↦ inl (inr it) | inr it ↦ inr it ]
 
 -- Lo que falta de un tablero, `rest`, se puede poner detrás de `path`.
 abbrev Follows : (width cells : ℕ) → List Placement → List Placement → List Placement → Type 0
@@ -54,7 +54,7 @@ tried : (width cells : ℕ) (next : List Placement → List (List Placement)) (p
     → IsIn board (tries width cells next path choices) → Tried width cells next path choices board
 tried width cells next path [] board found = absurd found
 tried width cells next path (it ∷ choices) board found =
-    elim in_either (cond (fits width cells path it) (next (path ++ [ it ])) []) _ found [
+    elim (in_either (cond (fits width cells path it) (next (path ++ [ it ])) []) _ found) [
       | inl here ↦ let (fit, there) = if_true (fits width cells path it) _ here in (it, inl refl, fit, there)
       | inr later ↦
           let (other, is_in, fit, there) = tried width cells next path choices board later in
@@ -98,4 +98,49 @@ pub solutions-step : (width cells : ℕ) (choices : List Placement) (missing : �
     → solutions width cells choices missing path
         ≡ tries width cells (solutions width cells choices (missing - 1)) path choices
 solutions-step width cells choices zero path some = absurd omega
-solutions-step width cells choices (suc missing) path some = refl
+solutions-step width cells choices (suc missing) path some =
+    ap (λ m. tries width cells (solutions width cells choices m) path choices) omega
+
+-- Qué hay en cada casilla de un tablero que empieza por `path`.
+
+taken : (path rest : List Placement) (it : Placement) (k : ℕ) → k ≡ length path
+    → (take k (path ++ it ∷ rest) ≡ path) × (at (path ++ it ∷ rest) k ≡ it)
+taken [] rest it zero is = (refl, refl)
+taken [] rest it (suc k) is = absurd omega
+taken (x ∷ path) rest it zero is = absurd omega
+taken (x ∷ path) rest it (suc k) is =
+    let (front, here) = taken path rest it k omega in (ap (λ l. x ∷ l) front, here)
+
+-- La casilla `k` la eligió el buscador.
+abbrev IsChosen : (width cells : ℕ) → List Placement → List Placement → ℕ → Type 0
+IsChosen width cells choices board k = IsIn (at board k) choices × (fits width cells (take k board) (at board k) ≡ true)
+
+each_chosen : (width cells : ℕ) (choices path rest : List Placement) → Follows width cells choices path rest
+    → (k : ℕ) → length path ≤ k → k < length (path ++ rest) → IsChosen width cells choices (path ++ rest) k
+each_chosen width cells choices path [] follows k from to = absurd (omega (from, to, length-append path []))
+each_chosen width cells choices path (it ∷ rest) (is_in, fit, follows) k from to =
+    let cases : (k ≡ length path) ⊎ (length path < k) = omega in
+    elim cases [
+      | inl is ↦
+          let (front, here) = taken path rest it k is in
+          (subst (λ x. IsIn x choices) (sym here) is_in, ap (λ p. fits width cells p (at (path ++ it ∷ rest) k)) front ∙ ap (λ x. fits width cells path x) here ∙ fit)
+      | inr later ↦
+          subst (λ board. IsChosen width cells choices board k) (append_assoc path [ it ] rest)
+              (each_chosen width cells choices (path ++ [ it ]) rest follows k
+                  (omega (later, length-append path [ it ]))
+                  (subst (λ board. k < length board) (sym (append_assoc path [ it ] rest)) to))
+    ]
+
+all_follow : (width cells : ℕ) (choices path rest : List Placement)
+    → ((k : ℕ) → length path ≤ k → k < length (path ++ rest) → IsChosen width cells choices (path ++ rest) k)
+    → Follows width cells choices path rest
+all_follow width cells choices path [] chosen = tt
+all_follow width cells choices path (it ∷ rest) chosen =
+    let (front, here) = taken path rest it (length path) refl in
+    let (is_in, fit) = chosen (length path) omega (omega (length-append path (it ∷ rest))) in
+    (subst (λ x. IsIn x choices) here is_in,
+      ap (λ x. fits width cells path x) (sym here) ∙ ap (λ p. fits width cells p (at (path ++ it ∷ rest) (length path))) (sym front) ∙ fit,
+      all_follow width cells choices (path ++ [ it ]) rest λ k from to.
+          subst (λ board. IsChosen width cells choices board k) (sym (append_assoc path [ it ] rest))
+              (chosen k (omega (from, length-append path [ it ]))
+                  (subst (λ board. k < length board) (append_assoc path [ it ] rest) to)))
