@@ -1,0 +1,84 @@
+//! Lee un puzle y escribe todas sus soluciones. El formato está en `compare/puzzle.py`, y cada solución son
+//! dos bytes por casilla: el número de la pieza y sus cuartos de vuelta.
+
+#![targets("x86_64-linux")]
+
+use std::io::{self, Errno};
+use tiles::{Piece, Placement, solve};
+
+const INPUT: u32 = 0;
+const OUTPUT: u32 = 1;
+
+#[unconfined]
+fn main() -> u8 {
+    let Ok(text) = read_input() else {
+        return 2;
+    };
+    if text.len() < 2 {
+        return 1;
+    }
+    let (width, height) = (text[0], text[1]);
+    if width == 0 || width > 16 || height > 16 {
+        return 1;
+    }
+    let pieces = pieces_of(&text);
+    let found = solve(width as usize, height as usize, &pieces);
+    match write_all(OUTPUT, &written(&found)) {
+        Ok(()) => 0,
+        Err(_) => 2,
+    }
+}
+
+fn pieces_of(text: &[u8]) -> Vec<Piece> {
+    let mut pieces = Vec::new();
+    let mut sides = [0u8; 4];
+    let mut at = 0;
+    let mut skip = 2u8;
+    for &byte in text {
+        if skip > 0 {
+            skip -= 1;
+            continue;
+        }
+        if at < 3 {
+            sides[at] = byte;
+            at += 1;
+        } else {
+            pieces.push(Piece { top: sides[0], right: sides[1], bottom: sides[2], left: byte });
+            at = 0;
+        }
+    }
+    pieces
+}
+
+fn written(found: &[Vec<Placement>]) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    for board in found {
+        for &it in board {
+            bytes.push(if it.piece < 256 { it.piece as u8 } else { 255 });
+            bytes.push(it.turns);
+        }
+    }
+    bytes
+}
+
+#[unconfined]
+fn read_input() -> Result<Vec<u8>, Errno> {
+    let mut text = Vec::new();
+    let mut buffer = [0; 4096];
+    loop {
+        let count = io::read(INPUT, &mut buffer)?;
+        if count == 0 {
+            return Ok(text);
+        }
+        text.extend_from_slice(&buffer[..count]);
+    }
+}
+
+#[unconfined]
+fn write_all(file: u32, mut bytes: &[u8]) -> Result<(), Errno> {
+    while bytes.len() > 0 {
+        let written = io::write(file, bytes)?;
+        bytes = &bytes[written..];
+    }
+    Ok(())
+}
