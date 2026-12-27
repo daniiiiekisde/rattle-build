@@ -3,8 +3,23 @@ mod proofs ⦃this_target : ThisTarget⦄ where
 
 pub mod Complete
 
-from Rattle.core.specs.Lemmas.Auto use auto, with_elements
-from Rattle.tiles.crate.proofs.Complete use solutions-step
+from Rattle.core.specs.Lemmas.Auto use with_elements
+from Rattle.tiles.crate.needs use solve-returns-clause-all-goal, solve-returns-clause-once-goal, solve-returns-clause-only-goal
+from Rattle.tiles.crate.proofs.Complete use finds_all, finds_once, finds_only, solutions-step
+from Rattle.tiles.specs use HasNoRepeats, IsIn
 from std.List use append-nil, append_assoc
+from std.Path use subst, sym, ◌∙◌
 
 pub ruleset default_tactic = (with_elements, append-nil, append_assoc, solutions-step)
+
+pub solve-returns-clause-all {𝓁} : solve-returns-clause-all-goal {𝓁}
+solve-returns-clause-all known board is =
+    subst (IsIn board) (sym grind_qf) (finds_all known.args.width known.args.height known.args.pieces.now board known.requires.some_width is)
+
+pub solve-returns-clause-only {𝓁} : solve-returns-clause-only-goal {𝓁}
+solve-returns-clause-only known board found =
+    finds_only known.args.width known.args.height known.args.pieces.now board known.requires.some_width (subst (IsIn board) grind_qf found)
+
+pub solve-returns-clause-once {𝓁} : solve-returns-clause-once-goal {𝓁}
+solve-returns-clause-once known =
+    subst HasNoRepeats (sym grind_qf) (finds_once known.args.width known.args.height known.args.pieces.now)

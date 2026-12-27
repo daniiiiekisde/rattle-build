@@ -6,8 +6,8 @@ from Rattle.tiles.specs.Search use
     at, blank, fits, four, grey_only_if, is_unused, nowhere, placements, sides_fit, solutions, tries, turn, turned
 from Rattle.tiles.types use Piece, Placement
 from native.Bool use eqb, leb, ltb
-from native.List use
-    drop, elements, get_or, get_or-append, get_or-append_right, length, length-append, lengths, take
+from native.List use get_or, get_or-take, length, length-append, length-take_of_le, take
+from native.Nat use zero-mod
 from std.Bool use Bool, cond, false, not, true, ◌&&◌, ◌||◌
 from std.List use List, [], append-nil, append_assoc, ◌++◌, ◌∷◌
 from std.Logic use inl, inr, ◌↔◌, ◌≢◌, ◌⊎◌
@@ -144,3 +144,298 @@ all_follow width cells choices path (it ∷ rest) chosen =
           subst (λ board. IsChosen width cells choices board k) (sym (append_assoc path [ it ] rest))
               (chosen k (omega (from, length-append path [ it ]))
                   (subst (λ board. k < length board) (append_assoc path [ it ] rest) to)))
+
+-- Las opciones son cada pieza con cada giro.
+
+IsFrom : ℕ → List Piece → Placement → Type 0
+IsFrom i pieces it =
+    (i ≤ it.piece) × (it.piece < i + length pieces) × (it.turns < 4)
+    × (it.sides ≡ turned it.turns (get_or pieces (it.piece - i) blank))
+
+from_four : (i : ℕ) (piece : Piece) (rest : List Piece) (it : Placement) → IsIn it (four i piece) → IsFrom i (piece ∷ rest) it
+unfolding IsFrom
+from_four i piece rest it (inl is) = grind (is)
+from_four i piece rest it (inr (inl is)) = grind (is)
+from_four i piece rest it (inr (inr (inl is))) = grind (is)
+from_four i piece rest it (inr (inr (inr (inl is)))) = grind (is)
+from_four i piece rest it (inr (inr (inr (inr none)))) = absurd none
+
+later : (i : ℕ) (piece : Piece) (rest : List Piece) (k : ℕ) → i + 1 ≤ k
+    → get_or (piece ∷ rest) (k - i) blank ≡ get_or rest (k - (i + 1)) blank
+later i piece rest k from = ap (λ n. get_or (piece ∷ rest) n blank) (let is : k - i ≡ suc (k - (i + 1)) = omega in is)
+
+from_placements : (i : ℕ) (pieces : List Piece) (it : Placement) → IsIn it (placements i pieces) → IsFrom i pieces it
+unfolding IsFrom
+from_placements i [] it found = absurd found
+from_placements i (piece ∷ rest) it found =
+    elim (in_either (four i piece) (placements (i + 1) rest) found) [
+      | inl here ↦ from_four i piece rest it here
+      | inr there ↦
+          let (from, to, turns, sides) = from_placements (i + 1) rest it there in
+          (omega from, omega to, turns, sides ∙ ap (λ p. turned it.turns p) (sym (later i piece rest it.piece from)))
+    ]
+
+placement_eq : {one other : Placement} → one.piece ≡ other.piece → one.turns ≡ other.turns → one.sides ≡ other.sides → one ≡ other
+placement_eq p t s = λ i. record { piece = p i; turns = t i; sides = s i }
+
+which_turn : (n : ℕ) → n < 4 → (n ≡ 0) ⊎ ((n ≡ 1) ⊎ ((n ≡ 2) ⊎ (n ≡ 3)))
+which_turn n small = omega
+
+to_four : (i : ℕ) (piece : Piece) (it : Placement) → it.piece ≡ i → it.turns < 4 → it.sides ≡ turned it.turns piece
+    → IsIn it (four i piece)
+to_four i piece it is small sides =
+    elim (which_turn it.turns small) [
+      | inl t ↦ inl (placement_eq is t (sides ∙ ap (λ n. turned n piece) t))
+      | inr (inl t) ↦ inr (inl (placement_eq is t (sides ∙ ap (λ n. turned n piece) t)))
+      | inr (inr (inl t)) ↦ inr (inr (inl (placement_eq is t (sides ∙ ap (λ n. turned n piece) t))))
+      | inr (inr (inr t)) ↦ inr (inr (inr (inl (placement_eq is t (sides ∙ ap (λ n. turned n piece) t)))))
+    ]
+
+to_placements : (i : ℕ) (pieces : List Piece) (it : Placement) → IsFrom i pieces it → IsIn it (placements i pieces)
+unfolding IsFrom
+to_placements i [] it (from, to, turns, sides) = absurd omega
+to_placements i (piece ∷ rest) it (from, to, turns, sides) =
+    let cases : (it.piece ≡ i) ⊎ (i + 1 ≤ it.piece) = omega in
+    elim cases [
+      | inl is ↦
+          let first : it.piece - i ≡ zero = omega in
+          in_left (four i piece) _
+              (to_four i piece it is turns (sides ∙ ap (λ n. turned it.turns (get_or (piece ∷ rest) n blank)) first))
+      | inr after ↦
+          in_right (four i piece) _
+              (to_placements (i + 1) rest it
+                  (after, omega to, turns, sides ∙ ap (λ p. turned it.turns p) (later i piece rest it.piece after)))
+    ]
+
+-- Lo que comprueba `fits` es lo que dice `IsRightAt`.
+
+unused_to : (path : List Placement) (piece : ℕ) → is_unused path piece ≡ true
+    → (k : ℕ) → k < length path → (at path k).piece ≢ piece
+unused_to [] piece unused k to = absurd omega
+unused_to (it ∷ path) piece unused zero to = λ is. grind (unused, is)
+unused_to (it ∷ path) piece unused (suc k) to = unused_to path piece (grind (unused)) k omega
+
+to_unused : (path : List Placement) (piece : ℕ) → ((k : ℕ) → k < length path → (at path k).piece ≢ piece)
+    → is_unused path piece ≡ true
+to_unused [] piece all = refl
+to_unused (it ∷ path) piece all =
+    let rest = to_unused path piece (λ k to. all (suc k) omega) in
+    let here : it.piece ≢ piece = all zero omega in
+    grind (rest, here)
+
+grey_to : (test : Bool) (edge : Type 0) (side : ℕ) → (test ≡ true → edge) → (edge → test ≡ true)
+    → grey_only_if test side ≡ true → IsGreyOnlyIf edge side
+grey_to true edge side to from grey = (λ _. grind (grey), λ no. absurd (no (to refl)))
+grey_to false edge side to from grey = (λ is. absurd (let no : false ≡ true = from is in grind (no)), λ _. grind (grey))
+
+to_grey : (test : Bool) (edge : Type 0) (side : ℕ) → (test ≡ true → edge) → (edge → test ≡ true)
+    → IsGreyOnlyIf edge side → grey_only_if test side ≡ true
+to_grey true edge side to from (grey, _) = let is : side ≡ 0 = grey (to refl) in grind (is)
+to_grey false edge side to from (_, color) =
+    let is : side ≢ 0 = color (λ e. let no : false ≡ true = from e in grind (no)) in grind (is)
+
+both : (a b : Bool) → (a && b) ≡ true → (a ≡ true) × (b ≡ true)
+both true true _ = (refl, refl)
+both true false wrong = absurd cc
+both false b wrong = absurd cc
+
+and : {a b : Bool} → a ≡ true → b ≡ true → (a && b) ≡ true
+and {a} {b} one other = grind (one, other)
+
+-- `beside` y `over` son los colores que tocan el lado izquierdo y el de arriba.
+abbrev Test : (width cells k : ℕ) (sides : Piece) (beside over : ℕ) → Bool
+Test width cells k sides beside over =
+    grey_only_if (eqb (k % width) 0) sides.left
+    && grey_only_if (ltb k width) sides.top
+    && grey_only_if (eqb (k % width + 1) width) sides.right
+    && grey_only_if (leb cells (k + width)) sides.bottom
+    && (eqb (k % width) 0 || eqb sides.left beside)
+    && (ltb k width || eqb sides.top over)
+
+abbrev Right : (width cells k : ℕ) (sides : Piece) (beside over : ℕ) → Type 0
+Right width cells k sides beside over =
+    IsGreyOnlyIf (k % width ≡ 0) sides.left
+    × IsGreyOnlyIf (k < width) sides.top
+    × IsGreyOnlyIf (k % width + 1 ≡ width) sides.right
+    × IsGreyOnlyIf (cells ≤ k + width) sides.bottom
+    × (k % width ≢ 0 → sides.left ≡ beside)
+    × (width ≤ k → sides.top ≡ over)
+
+all_six : (a b c d e f : Bool) → (a && b && c && d && e && f) ≡ true
+    → (a ≡ true) × (b ≡ true) × (c ≡ true) × (d ≡ true) × (e ≡ true) × (f ≡ true)
+all_six a b c d e f are = (grind (are), grind (are), grind (are), grind (are), grind (are), grind (are))
+
+six : (a b c d e f : Bool) → a ≡ true → b ≡ true → c ≡ true → d ≡ true → e ≡ true → f ≡ true
+    → (a && b && c && d && e && f) ≡ true
+six a b c d e f one two three four_ five six_ = grind (one, two, three, four_, five, six_)
+
+test_right : (width cells k : ℕ) (sides : Piece) (beside over : ℕ) → Test width cells k sides beside over ≡ true
+    → Right width cells k sides beside over
+test_right width cells k sides beside over passes =
+    let (left, top, right, bottom, joins, hangs) = all_six
+        (grey_only_if (eqb (k % width) 0) sides.left) (grey_only_if (ltb k width) sides.top)
+        (grey_only_if (eqb (k % width + 1) width) sides.right) (grey_only_if (leb cells (k + width)) sides.bottom)
+        (eqb (k % width) 0 || eqb sides.left beside) (ltb k width || eqb sides.top over) passes in
+    (grey_to (eqb (k % width) 0) _ sides.left (λ t. grind (t)) (λ t. grind (t)) left,
+      grey_to (ltb k width) _ sides.top (λ t. grind (t)) (λ t. grind (t)) top,
+      grey_to (eqb (k % width + 1) width) _ sides.right (λ t. grind (t)) (λ t. grind (t)) right,
+      grey_to (leb cells (k + width)) _ sides.bottom (λ t. grind (t)) (λ t. grind (t)) bottom,
+      λ inner. grind (joins, inner),
+      λ inner. grind (hangs, inner))
+
+or_else : (a b : Bool) → ((a ≡ true → ⊥) → b ≡ true) → (a || b) ≡ true
+or_else true b other = refl
+or_else false b other = other (λ is. absurd cc)
+
+right_test : (width cells k : ℕ) (sides : Piece) (beside over : ℕ) → Right width cells k sides beside over
+    → Test width cells k sides beside over ≡ true
+right_test width cells k sides beside over (left, top, right, bottom, joins, hangs) = six
+    (grey_only_if (eqb (k % width) 0) sides.left) (grey_only_if (ltb k width) sides.top)
+    (grey_only_if (eqb (k % width + 1) width) sides.right) (grey_only_if (leb cells (k + width)) sides.bottom)
+    (eqb (k % width) 0 || eqb sides.left beside) (ltb k width || eqb sides.top over)
+    (to_grey (eqb (k % width) 0) _ sides.left (λ t. grind (t)) (λ t. grind (t)) left)
+    (to_grey (ltb k width) _ sides.top (λ t. grind (t)) (λ t. grind (t)) top)
+    (to_grey (eqb (k % width + 1) width) _ sides.right (λ t. grind (t)) (λ t. grind (t)) right)
+    (to_grey (leb cells (k + width)) _ sides.bottom (λ t. grind (t)) (λ t. grind (t)) bottom)
+    (or_else (eqb (k % width) 0) _ λ inner. let is = joins (λ e. inner (grind (e))) in grind (is))
+    (or_else (ltb k width) _ λ inner. let is = hangs (grind (inner)) in grind (is))
+
+-- La casilla `k` mirando solo lo que hay antes, que es lo que ve el buscador.
+module_test : (width cells : ℕ) (board : List Placement) (k : ℕ) → k < length board
+    → sides_fit width cells (take k board) (at board k).sides
+        ≡ Test width cells k (at board k).sides (at (take k board) (k - 1)).sides.right (at (take k board) (k - width)).sides.bottom
+module_test width cells board k to =
+    ap (λ n. Test width cells n (at board k).sides (at (take k board) (n - 1)).sides.right (at (take k board) (n - width)).sides.bottom)
+        (length-take_of_le k board (omega to))
+
+before : (board : List Placement) (k i : ℕ) → i < k → at (take k board) i ≡ at board i
+before board k i to = get_or-take k board i nowhere to
+
+first_column : (width k : ℕ) → k % width ≢ 0 → k - 1 < k
+first_column width zero inner = absurd (inner (zero-mod width))
+first_column width (suc k) inner = omega
+
+chosen_right : (width cells : ℕ) (pieces : List Piece) (board : List Placement) (k : ℕ) → 0 < width → k < length board
+    → IsChosen width cells (placements 0 pieces) board k → IsRightAt width cells pieces board k
+unfolding IsFrom
+chosen_right width cells pieces board k some to (is_in, fit) =
+    let (_, piece, turns, sides) = from_placements 0 pieces (at board k) is_in in
+    let (sides_ok, unused) = both (sides_fit width cells (take k board) (at board k).sides) _ fit in
+    let (left, top, right, bottom, joins, hangs) =
+        test_right width cells k _ _ _ (sym (module_test width cells board k to) ∙ sides_ok) in
+    ((omega piece, turns, sides ∙ ap (λ n. turned (at board k).turns (get_or pieces n blank)) omega),
+      (λ e early. let differs = unused_to (take k board) (at board k).piece unused e (omega (early, length-take_of_le k board (omega to))) in
+          λ same. differs (ap (λ p. p.piece) (before board k e early) ∙ same)),
+      left, top, right, bottom,
+      (λ inner. joins inner ∙ ap (λ p. p.sides.right) (before board k (k - 1) (first_column width k inner))),
+      (λ inner. hangs inner ∙ ap (λ p. p.sides.bottom) (before board k (k - width) omega)))
+
+right_chosen : (width cells : ℕ) (pieces : List Piece) (board : List Placement) (k : ℕ) → 0 < width → k < length board
+    → IsRightAt width cells pieces board k → IsChosen width cells (placements 0 pieces) board k
+unfolding IsFrom
+right_chosen width cells pieces board k some to ((piece, turns, sides), differs, left, top, right, bottom, joins, hangs) =
+    (to_placements 0 pieces (at board k) (omega, omega piece, turns, sides ∙ ap (λ n. turned (at board k).turns (get_or pieces n blank)) omega),
+      and {a = sides_fit width cells (take k board) (at board k).sides}
+        (module_test width cells board k to ∙ right_test width cells k _ _ _
+          (left, top, right, bottom,
+            (λ inner. joins inner ∙ sym (ap (λ p. p.sides.right) (before board k (k - 1) (first_column width k inner)))),
+            (λ inner. hangs inner ∙ sym (ap (λ p. p.sides.bottom) (before board k (k - width) omega)))))
+        (to_unused (take k board) (at board k).piece λ e early.
+          let early : e < k = omega (early, length-take_of_le k board (omega to)) in
+          λ same. differs e early (sym (ap (λ p. p.piece) (before board k e early)) ∙ same)))
+
+-- Lo que dan juntas las piezas anteriores: ni falta ni sobra nada.
+
+pub finds_all : (width height : ℕ) (pieces : List Piece) (board : List Placement) → 0 < width
+    → IsSolution width height pieces board
+    → IsIn board (solutions width (width * height) (placements 0 pieces) (width * height) [])
+finds_all width height pieces board some (full, right) =
+    finds width (width * height) (placements 0 pieces) (width * height) [] board full
+        (all_follow width (width * height) (placements 0 pieces) [] board λ k _ to.
+            right_chosen width (width * height) pieces board k some to (right k to))
+
+pub finds_only : (width height : ℕ) (pieces : List Piece) (board : List Placement) → 0 < width
+    → IsIn board (solutions width (width * height) (placements 0 pieces) (width * height) [])
+    → IsSolution width height pieces board
+finds_only width height pieces board some found =
+    let (rest, is, long, follows) = ends width (width * height) (placements 0 pieces) (width * height) [] board found in
+    subst (IsSolution width height pieces) (sym is)
+        (long, λ k to. chosen_right width (width * height) pieces rest k some to
+            (each_chosen width (width * height) (placements 0 pieces) [] rest follows k omega to))
+
+-- Y nada se repite.
+
+join_once : {A : Type 0} (xs ys : List A) → HasNoRepeats xs → HasNoRepeats ys
+    → ((x : A) → IsIn x xs → IsIn x ys → ⊥) → HasNoRepeats (xs ++ ys)
+join_once [] ys one other apart = other
+join_once (x ∷ xs) ys (new, one) other apart =
+    ((λ found. elim (in_either xs ys found) [ inl it ↦ new it | inr it ↦ apart x (inl refl) it ]),
+      join_once xs ys one other (λ y it. apart y (inr it)))
+
+four_once : (i : ℕ) (piece : Piece) → HasNoRepeats (four i piece)
+four_once i piece =
+    let turns_differ : (a b : Placement) → a.turns ≢ b.turns → a ≢ b = λ a b differ is. differ (ap (λ p. p.turns) is) in
+    ((λ found. elim found [
+        | inl is ↦ turns_differ _ _ omega is
+        | inr (inl is) ↦ turns_differ _ _ omega is
+        | inr (inr (inl is)) ↦ turns_differ _ _ omega is
+        | inr (inr (inr none)) ↦ none ]),
+      ((λ found. elim found [
+          | inl is ↦ turns_differ _ _ omega is
+          | inr (inl is) ↦ turns_differ _ _ omega is
+          | inr (inr none) ↦ none ]),
+        ((λ found. elim found [
+            | inl is ↦ turns_differ _ _ omega is
+            | inr none ↦ none ]),
+          ((λ none. none), tt))))
+
+four_piece : (i : ℕ) (piece : Piece) (it : Placement) → IsIn it (four i piece) → it.piece ≡ i
+four_piece i piece it (inl is) = ap (λ p. p.piece) is
+four_piece i piece it (inr (inl is)) = ap (λ p. p.piece) is
+four_piece i piece it (inr (inr (inl is))) = ap (λ p. p.piece) is
+four_piece i piece it (inr (inr (inr (inl is)))) = ap (λ p. p.piece) is
+four_piece i piece it (inr (inr (inr (inr none)))) = absurd none
+
+placements_once : (i : ℕ) (pieces : List Piece) → HasNoRepeats (placements i pieces)
+unfolding IsFrom
+placements_once i [] = tt
+placements_once i (piece ∷ rest) =
+    join_once (four i piece) (placements (i + 1) rest) (four_once i piece) (placements_once (i + 1) rest)
+        λ it here there. absurd (omega (four_piece i piece it here, (from_placements (i + 1) rest it there).0))
+
+if_once : {A : Type 0} (test : Bool) (xs : List A) → HasNoRepeats xs → HasNoRepeats (cond test xs [])
+if_once true xs once = once
+if_once false xs once = tt
+
+-- Un tablero que empieza por `path` y sigue con `it` tiene `it` en esa casilla.
+next_is : (width cells : ℕ) (choices : List Placement) (missing : ℕ) (path board : List Placement) (it : Placement)
+    → IsIn board (solutions width cells choices missing (path ++ [ it ])) → at board (length path) ≡ it
+next_is width cells choices missing path board it found =
+    let (rest, is, _, _) = ends width cells choices missing (path ++ [ it ]) board found in
+    ap (λ b. at b (length path)) (is ∙ append_assoc path [ it ] rest) ∙ (taken path rest it (length path) refl).1
+
+tries_once : (width cells : ℕ) (choices : List Placement) (missing : ℕ) (path options : List Placement)
+    → ((path : List Placement) → HasNoRepeats (solutions width cells choices missing path)) → HasNoRepeats options
+    → HasNoRepeats (tries width cells (solutions width cells choices missing) path options)
+tries_once width cells choices missing path [] each once = tt
+tries_once width cells choices missing path (it ∷ options) each (new, once) =
+    join_once (cond (fits width cells path it) (solutions width cells choices missing (path ++ [ it ])) []) _
+        (if_once (fits width cells path it) _ (each (path ++ [ it ])))
+        (tries_once width cells choices missing path options each once)
+        λ board here there.
+            let (_, mine) = if_true (fits width cells path it) _ here in
+            let (other, is_in, _, theirs) = tried width cells (solutions width cells choices missing) path options board there in
+            let same : other ≡ it = sym (next_is width cells choices missing path board other theirs)
+                ∙ next_is width cells choices missing path board it mine in
+            new (subst (λ x. IsIn x options) same is_in)
+
+solutions_once : (width cells : ℕ) (choices : List Placement) (missing : ℕ) (path : List Placement) → HasNoRepeats choices
+    → HasNoRepeats (solutions width cells choices missing path)
+solutions_once width cells choices zero path once = ((λ none. none), tt)
+solutions_once width cells choices (suc missing) path once =
+    tries_once width cells choices missing path choices (λ path. solutions_once width cells choices missing path once) once
+
+pub finds_once : (width height : ℕ) (pieces : List Piece)
+    → HasNoRepeats (solutions width (width * height) (placements 0 pieces) (width * height) [])
+finds_once width height pieces =
+    solutions_once width (width * height) (placements 0 pieces) (width * height) [] (placements_once 0 pieces)
