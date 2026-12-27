@@ -214,7 +214,7 @@ extend-bits-preserved known =
     let happened : Happened width cells path choices next k known.bits-2.found known.if-fits.found =
       elim known.if-fits.branch [
         | inl way ↦
-            let old : way.borrow-push.new ≡ path ++ [ at choices k ] = grind_qf (is) in
+            let old : way.borrow-push-then-fits.new ≡ path ++ [ at choices k ] = grind_qf (is) in
             let left : cells - length (path ++ [ at choices k ]) ≡ cells - length path - 1 =
               omega (length-append path [ at choices k ]) in
             inl (sym fit ∙ way.if-fits.is,
