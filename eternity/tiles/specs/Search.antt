@@ -2,7 +2,7 @@
 -- qué hace cada función del buscador, y `proofs/Complete.antt` demuestra que eso da todas las soluciones.
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌
-from Rattle.tiles.types use Piece, Placement
+from Rattle.tiles.types use Clue, Piece, Placement
 from native.Bits use test_bit
 from native.Bool use eqb, leb, ltb
 from native.List use get_or, length
@@ -55,21 +55,31 @@ sides_fit width cells path sides =
     && (eqb (length path % width) 0 || eqb sides.left (at path (length path - 1)).sides.right)
     && (ltb (length path) width || eqb sides.top (at path (length path - width)).sides.bottom)
 
-abbrev pub fits : (width cells : ℕ) → List Placement → Placement → Bool
-fits width cells path it = sides_fit width cells path it.sides && is_unused path it.piece
+-- En su casilla, solo vale la pieza de la pista. En las demás, esa pieza no vale, porque hará falta luego.
+abbrev pub keeps : (cells k : ℕ) → List Clue → Placement → Bool
+keeps _ _ [] _ = true
+keeps cells k (clue ∷ rest) it =
+    cond (eqb clue.cell k)
+      (eqb clue.piece it.piece && eqb clue.turns it.turns)
+      (leb cells clue.cell || not (eqb clue.piece it.piece))
+    && keeps cells k rest it
+
+abbrev pub fits : (width cells : ℕ) → List Clue → List Placement → Placement → Bool
+fits width cells clues path it =
+    sides_fit width cells path it.sides && (is_unused path it.piece && keeps cells (length path) clues it)
 
 -- Prueba cada opción en la casilla siguiente, y `next` sigue desde ahí.
-abbrev pub tries : (width cells : ℕ) → (next : List Placement → List (List Placement))
+abbrev pub tries : (width cells : ℕ) → List Clue → (next : List Placement → List (List Placement))
     → List Placement → List Placement → List (List Placement)
-tries _ _ _ _ [] = []
-tries width cells next path (it ∷ rest) =
-    cond (fits width cells path it) (next (path ++ [ it ])) [] ++ tries width cells next path rest
+tries _ _ _ _ _ [] = []
+tries width cells clues next path (it ∷ rest) =
+    cond (fits width cells clues path it) (next (path ++ [ it ])) [] ++ tries width cells clues next path rest
 
 -- Los tableros que empiezan por `path` y a los que les faltan `missing` casillas.
-abbrev pub solutions : (width cells : ℕ) → List Placement → (missing : ℕ) → List Placement → List (List Placement)
-solutions _ _ _ zero path = [ path ]
-solutions width cells choices (suc missing) path =
-    tries width cells (solutions width cells choices missing) path choices
+abbrev pub solutions : (width cells : ℕ) → List Clue → List Placement → (missing : ℕ) → List Placement → List (List Placement)
+solutions _ _ _ _ zero path = [ path ]
+solutions width cells clues choices (suc missing) path =
+    tries width cells clues (solutions width cells clues choices missing) path choices
 
 -- Las tablas de bits. Solo hace falta que no les falte ningún bit: si sobrara uno, `fits` lo descartaría.
 

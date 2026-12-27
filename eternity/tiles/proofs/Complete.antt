@@ -1,10 +1,10 @@
 -- El buscador da todas las soluciones, cada una una vez, y nada más. Aquí no hay código, solo matemáticas.
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
-from Rattle.tiles.specs use HasNoRepeats, IsGreyOnlyIf, IsIn, IsOneOf, IsRightAt, IsSolution
+from Rattle.tiles.specs use HasNoRepeats, IsGreyOnlyIf, IsIn, IsOneOf, IsRightAt, IsSolution, Respects
 from Rattle.tiles.specs.Search use
-    at, blank, fits, four, grey_only_if, is_unused, nowhere, placements, sides_fit, solutions, tries, turn, turned
-from Rattle.tiles.types use Piece, Placement
+    at, blank, fits, four, grey_only_if, is_unused, keeps, nowhere, placements, sides_fit, solutions, tries, turn, turned
+from Rattle.tiles.types use Clue, Piece, Placement
 from native.Bool use eqb, leb, ltb
 from native.List use get_or, get_or-take, length, length-append, length-take_of_le, take
 from native.Nat use zero-mod
@@ -28,19 +28,19 @@ in_either (_ ∷ xs) ys (inl is) = inl (inl is)
 in_either (_ ∷ xs) ys (inr found) = elim (in_either xs ys found) [ inl it ↦ inl (inr it) | inr it ↦ inr it ]
 
 -- Lo que falta de un tablero, `rest`, se puede poner detrás de `path`.
-abbrev Follows : (width cells : ℕ) → List Placement → List Placement → List Placement → Type 0
-Follows _ _ _ _ [] = Unit
-Follows width cells choices path (it ∷ rest) =
-    IsIn it choices × (fits width cells path it ≡ true) × Follows width cells choices (path ++ [ it ]) rest
+abbrev Follows : (width cells : ℕ) → List Clue → List Placement → List Placement → List Placement → Type 0
+Follows _ _ _ _ _ [] = Unit
+Follows width cells clues choices path (it ∷ rest) =
+    IsIn it choices × (fits width cells clues path it ≡ true) × Follows width cells clues choices (path ++ [ it ]) rest
 
-abbrev Ends : (width cells : ℕ) → List Placement → ℕ → List Placement → List Placement → Type 0
-Ends width cells choices missing path board =
-    (rest : List Placement) × (board ≡ path ++ rest) × (length rest ≡ missing) × Follows width cells choices path rest
+abbrev Ends : (width cells : ℕ) → List Clue → List Placement → ℕ → List Placement → List Placement → Type 0
+Ends width cells clues choices missing path board =
+    (rest : List Placement) × (board ≡ path ++ rest) × (length rest ≡ missing) × Follows width cells clues choices path rest
 
-abbrev Tried : (width cells : ℕ) → (List Placement → List (List Placement))
+abbrev Tried : (width cells : ℕ) → List Clue → (List Placement → List (List Placement))
     → List Placement → List Placement → List Placement → Type 0
-Tried width cells next path choices board =
-    (it : Placement) × IsIn it choices × (fits width cells path it ≡ true) × IsIn board (next (path ++ [ it ]))
+Tried width cells clues next path choices board =
+    (it : Placement) × IsIn it choices × (fits width cells clues path it ≡ true) × IsIn board (next (path ++ [ it ]))
 
 if_true : {A : Type 0} {x : A} (test : Bool) (xs : List A) → IsIn x (cond test xs []) → (test ≡ true) × IsIn x xs
 if_true true xs found = (refl, found)
@@ -50,56 +50,56 @@ then_true : {A : Type 0} {x : A} (test : Bool) (xs : List A) → test ≡ true �
 then_true true xs _ found = found
 then_true false xs is found = absurd cc
 
-tried : (width cells : ℕ) (next : List Placement → List (List Placement)) (path choices board : List Placement)
-    → IsIn board (tries width cells next path choices) → Tried width cells next path choices board
-tried width cells next path [] board found = absurd found
-tried width cells next path (it ∷ choices) board found =
-    elim (in_either (cond (fits width cells path it) (next (path ++ [ it ])) []) _ found) [
-      | inl here ↦ let (fit, there) = if_true (fits width cells path it) _ here in (it, inl refl, fit, there)
+tried : (width cells : ℕ) (clues : List Clue) (next : List Placement → List (List Placement)) (path choices board : List Placement)
+    → IsIn board (tries width cells clues next path choices) → Tried width cells clues next path choices board
+tried width cells clues next path [] board found = absurd found
+tried width cells clues next path (it ∷ choices) board found =
+    elim (in_either (cond (fits width cells clues path it) (next (path ++ [ it ])) []) _ found) [
+      | inl here ↦ let (fit, there) = if_true (fits width cells clues path it) _ here in (it, inl refl, fit, there)
       | inr later ↦
-          let (other, is_in, fit, there) = tried width cells next path choices board later in
+          let (other, is_in, fit, there) = tried width cells clues next path choices board later in
           (other, inr is_in, fit, there)
     ]
 
-try_it : (width cells : ℕ) (next : List Placement → List (List Placement)) (path choices board : List Placement) (it : Placement)
-    → IsIn it choices → fits width cells path it ≡ true → IsIn board (next (path ++ [ it ]))
-    → IsIn board (tries width cells next path choices)
-try_it width cells next path [] board it is_in fit found = absurd is_in
-try_it width cells next path (x ∷ choices) board it (inl is) fit found =
-    in_left (cond (fits width cells path x) (next (path ++ [ x ])) []) _
-        (subst (λ x. IsIn board (cond (fits width cells path x) (next (path ++ [ x ])) [])) is
-            (then_true (fits width cells path it) _ fit found))
-try_it width cells next path (x ∷ choices) board it (inr is_in) fit found =
-    in_right (cond (fits width cells path x) (next (path ++ [ x ])) []) _
-        (try_it width cells next path choices board it is_in fit found)
+try_it : (width cells : ℕ) (clues : List Clue) (next : List Placement → List (List Placement)) (path choices board : List Placement) (it : Placement)
+    → IsIn it choices → fits width cells clues path it ≡ true → IsIn board (next (path ++ [ it ]))
+    → IsIn board (tries width cells clues next path choices)
+try_it width cells clues next path [] board it is_in fit found = absurd is_in
+try_it width cells clues next path (x ∷ choices) board it (inl is) fit found =
+    in_left (cond (fits width cells clues path x) (next (path ++ [ x ])) []) _
+        (subst (λ x. IsIn board (cond (fits width cells clues path x) (next (path ++ [ x ])) [])) is
+            (then_true (fits width cells clues path it) _ fit found))
+try_it width cells clues next path (x ∷ choices) board it (inr is_in) fit found =
+    in_right (cond (fits width cells clues path x) (next (path ++ [ x ])) []) _
+        (try_it width cells clues next path choices board it is_in fit found)
 
-ends : (width cells : ℕ) (choices : List Placement) (missing : ℕ) (path board : List Placement)
-    → IsIn board (solutions width cells choices missing path) → Ends width cells choices missing path board
-ends width cells choices zero path board (inl is) = ([], is ∙ sym (append-nil path), refl, tt)
-ends width cells choices zero path board (inr found) = absurd found
-ends width cells choices (suc missing) path board found =
-    let (it, is_in, fit, there) = tried width cells (solutions width cells choices missing) path choices board found in
-    let (rest, is, long, follows) = ends width cells choices missing (path ++ [ it ]) board there in
+ends : (width cells : ℕ) (clues : List Clue) (choices : List Placement) (missing : ℕ) (path board : List Placement)
+    → IsIn board (solutions width cells clues choices missing path) → Ends width cells clues choices missing path board
+ends width cells clues choices zero path board (inl is) = ([], is ∙ sym (append-nil path), refl, tt)
+ends width cells clues choices zero path board (inr found) = absurd found
+ends width cells clues choices (suc missing) path board found =
+    let (it, is_in, fit, there) = tried width cells clues (solutions width cells clues choices missing) path choices board found in
+    let (rest, is, long, follows) = ends width cells clues choices missing (path ++ [ it ]) board there in
     (it ∷ rest, is ∙ append_assoc path [ it ] rest, omega long, (is_in, fit, follows))
 
-finds : (width cells : ℕ) (choices : List Placement) (missing : ℕ) (path rest : List Placement)
-    → length rest ≡ missing → Follows width cells choices path rest
-    → IsIn (path ++ rest) (solutions width cells choices missing path)
-finds width cells choices zero path [] long follows = inl (append-nil path)
-finds width cells choices zero path (it ∷ rest) long follows = absurd omega
-finds width cells choices (suc missing) path [] long follows = absurd omega
-finds width cells choices (suc missing) path (it ∷ rest) long (is_in, fit, follows) =
-    try_it width cells (solutions width cells choices missing) path choices (path ++ it ∷ rest) it is_in fit
-        (subst (λ board. IsIn board (solutions width cells choices missing (path ++ [ it ])))
+finds : (width cells : ℕ) (clues : List Clue) (choices : List Placement) (missing : ℕ) (path rest : List Placement)
+    → length rest ≡ missing → Follows width cells clues choices path rest
+    → IsIn (path ++ rest) (solutions width cells clues choices missing path)
+finds width cells clues choices zero path [] long follows = inl (append-nil path)
+finds width cells clues choices zero path (it ∷ rest) long follows = absurd omega
+finds width cells clues choices (suc missing) path [] long follows = absurd omega
+finds width cells clues choices (suc missing) path (it ∷ rest) long (is_in, fit, follows) =
+    try_it width cells clues (solutions width cells clues choices missing) path choices (path ++ it ∷ rest) it is_in fit
+        (subst (λ board. IsIn board (solutions width cells clues choices missing (path ++ [ it ])))
             (append_assoc path [ it ] rest)
-            (finds width cells choices missing (path ++ [ it ]) rest omega follows))
+            (finds width cells clues choices missing (path ++ [ it ]) rest omega follows))
 
-pub solutions-step : (width cells : ℕ) (choices : List Placement) (missing : ℕ) (path : List Placement) → 0 < missing
-    → solutions width cells choices missing path
-        ≡ tries width cells (solutions width cells choices (missing - 1)) path choices
-solutions-step width cells choices zero path some = absurd omega
-solutions-step width cells choices (suc missing) path some =
-    ap (λ m. tries width cells (solutions width cells choices m) path choices) omega
+pub solutions-step : (width cells : ℕ) (clues : List Clue) (choices : List Placement) (missing : ℕ) (path : List Placement) → 0 < missing
+    → solutions width cells clues choices missing path
+        ≡ tries width cells clues (solutions width cells clues choices (missing - 1)) path choices
+solutions-step width cells clues choices zero path some = absurd omega
+solutions-step width cells clues choices (suc missing) path some =
+    ap (λ m. tries width cells clues (solutions width cells clues choices m) path choices) omega
 
 -- Qué hay en cada casilla de un tablero que empieza por `path`.
 
@@ -112,36 +112,36 @@ taken (x ∷ path) rest it (suc k) is =
     let (front, here) = taken path rest it k omega in (ap (λ l. x ∷ l) front, here)
 
 -- La casilla `k` la eligió el buscador.
-abbrev IsChosen : (width cells : ℕ) → List Placement → List Placement → ℕ → Type 0
-IsChosen width cells choices board k = IsIn (at board k) choices × (fits width cells (take k board) (at board k) ≡ true)
+abbrev IsChosen : (width cells : ℕ) → List Clue → List Placement → List Placement → ℕ → Type 0
+IsChosen width cells clues choices board k = IsIn (at board k) choices × (fits width cells clues (take k board) (at board k) ≡ true)
 
-each_chosen : (width cells : ℕ) (choices path rest : List Placement) → Follows width cells choices path rest
-    → (k : ℕ) → length path ≤ k → k < length (path ++ rest) → IsChosen width cells choices (path ++ rest) k
-each_chosen width cells choices path [] follows k from to = absurd (omega (from, to, length-append path []))
-each_chosen width cells choices path (it ∷ rest) (is_in, fit, follows) k from to =
+each_chosen : (width cells : ℕ) (clues : List Clue) (choices path rest : List Placement) → Follows width cells clues choices path rest
+    → (k : ℕ) → length path ≤ k → k < length (path ++ rest) → IsChosen width cells clues choices (path ++ rest) k
+each_chosen width cells clues choices path [] follows k from to = absurd (omega (from, to, length-append path []))
+each_chosen width cells clues choices path (it ∷ rest) (is_in, fit, follows) k from to =
     let cases : (k ≡ length path) ⊎ (length path < k) = omega in
     elim cases [
       | inl is ↦
           let (front, here) = taken path rest it k is in
-          (subst (λ x. IsIn x choices) (sym here) is_in, ap (λ p. fits width cells p (at (path ++ it ∷ rest) k)) front ∙ ap (λ x. fits width cells path x) here ∙ fit)
+          (subst (λ x. IsIn x choices) (sym here) is_in, ap (λ p. fits width cells clues p (at (path ++ it ∷ rest) k)) front ∙ ap (λ x. fits width cells clues path x) here ∙ fit)
       | inr later ↦
-          subst (λ board. IsChosen width cells choices board k) (append_assoc path [ it ] rest)
-              (each_chosen width cells choices (path ++ [ it ]) rest follows k
+          subst (λ board. IsChosen width cells clues choices board k) (append_assoc path [ it ] rest)
+              (each_chosen width cells clues choices (path ++ [ it ]) rest follows k
                   (omega (later, length-append path [ it ]))
                   (subst (λ board. k < length board) (sym (append_assoc path [ it ] rest)) to))
     ]
 
-all_follow : (width cells : ℕ) (choices path rest : List Placement)
-    → ((k : ℕ) → length path ≤ k → k < length (path ++ rest) → IsChosen width cells choices (path ++ rest) k)
-    → Follows width cells choices path rest
-all_follow width cells choices path [] chosen = tt
-all_follow width cells choices path (it ∷ rest) chosen =
+all_follow : (width cells : ℕ) (clues : List Clue) (choices path rest : List Placement)
+    → ((k : ℕ) → length path ≤ k → k < length (path ++ rest) → IsChosen width cells clues choices (path ++ rest) k)
+    → Follows width cells clues choices path rest
+all_follow width cells clues choices path [] chosen = tt
+all_follow width cells clues choices path (it ∷ rest) chosen =
     let (front, here) = taken path rest it (length path) refl in
     let (is_in, fit) = chosen (length path) omega (omega (length-append path (it ∷ rest))) in
     (subst (λ x. IsIn x choices) here is_in,
-      ap (λ x. fits width cells path x) (sym here) ∙ ap (λ p. fits width cells p (at (path ++ it ∷ rest) (length path))) (sym front) ∙ fit,
-      all_follow width cells choices (path ++ [ it ]) rest λ k from to.
-          subst (λ board. IsChosen width cells choices board k) (sym (append_assoc path [ it ] rest))
+      ap (λ x. fits width cells clues path x) (sym here) ∙ ap (λ p. fits width cells clues p (at (path ++ it ∷ rest) (length path))) (sym front) ∙ fit,
+      all_follow width cells clues choices (path ++ [ it ]) rest λ k from to.
+          subst (λ board. IsChosen width cells clues choices board k) (sym (append_assoc path [ it ] rest))
               (chosen k (omega (from, length-append path [ it ]))
                   (subst (λ board. k < length board) (append_assoc path [ it ] rest) to)))
 
@@ -315,12 +315,13 @@ first_column : (width k : ℕ) → k % width ≢ 0 → k - 1 < k
 first_column width zero inner = absurd (inner (zero-mod width))
 first_column width (suc k) inner = omega
 
-chosen_right : (width cells : ℕ) (pieces : List Piece) (board : List Placement) (k : ℕ) → 0 < width → k < length board
-    → IsChosen width cells (placements 0 pieces) board k → IsRightAt width cells pieces board k
+chosen_right : (width cells : ℕ) (clues : List Clue) (pieces : List Piece) (board : List Placement) (k : ℕ) → 0 < width → k < length board
+    → IsChosen width cells clues (placements 0 pieces) board k → IsRightAt width cells pieces board k
 unfolding IsFrom
-chosen_right width cells pieces board k some to (is_in, fit) =
+chosen_right width cells clues pieces board k some to (is_in, fit) =
     let (_, piece, turns, sides) = from_placements 0 pieces (at board k) is_in in
-    let (sides_ok, unused) = both (sides_fit width cells (take k board) (at board k).sides) _ fit in
+    let (sides_ok, others) = both (sides_fit width cells (take k board) (at board k).sides) _ fit in
+    let (unused, _) = both (is_unused (take k board) (at board k).piece) _ others in
     let (left, top, right, bottom, joins, hangs) =
         test_right width cells k _ _ _ (sym (module_test width cells board k to) ∙ sides_ok) in
     ((omega piece, turns, sides ∙ ap (λ n. turned (at board k).turns (get_or pieces n blank)) omega),
@@ -330,38 +331,95 @@ chosen_right width cells pieces board k some to (is_in, fit) =
       (λ inner. joins inner ∙ ap (λ p. p.sides.right) (before board k (k - 1) (first_column width k inner))),
       (λ inner. hangs inner ∙ ap (λ p. p.sides.bottom) (before board k (k - width) omega)))
 
-right_chosen : (width cells : ℕ) (pieces : List Piece) (board : List Placement) (k : ℕ) → 0 < width → k < length board
-    → IsRightAt width cells pieces board k → IsChosen width cells (placements 0 pieces) board k
+right_chosen : (width cells : ℕ) (clues : List Clue) (pieces : List Piece) (board : List Placement) (k : ℕ) → 0 < width → k < length board
+    → IsRightAt width cells pieces board k → keeps cells k clues (at board k) ≡ true → IsChosen width cells clues (placements 0 pieces) board k
 unfolding IsFrom
-right_chosen width cells pieces board k some to ((piece, turns, sides), differs, left, top, right, bottom, joins, hangs) =
+right_chosen width cells clues pieces board k some to ((piece, turns, sides), differs, left, top, right, bottom, joins, hangs) kept =
     (to_placements 0 pieces (at board k) (omega, omega piece, turns, sides ∙ ap (λ n. turned (at board k).turns (get_or pieces n blank)) omega),
       and {a = sides_fit width cells (take k board) (at board k).sides}
         (module_test width cells board k to ∙ right_test width cells k _ _ _
           (left, top, right, bottom,
             (λ inner. joins inner ∙ sym (ap (λ p. p.sides.right) (before board k (k - 1) (first_column width k inner)))),
             (λ inner. hangs inner ∙ sym (ap (λ p. p.sides.bottom) (before board k (k - width) omega)))))
-        (to_unused (take k board) (at board k).piece λ e early.
-          let early : e < k = omega (early, length-take_of_le k board (omega to)) in
-          λ same. differs e early (sym (ap (λ p. p.piece) (before board k e early)) ∙ same)))
+        (and {a = is_unused (take k board) (at board k).piece}
+          (to_unused (take k board) (at board k).piece λ e early.
+            let early : e < k = omega (early, length-take_of_le k board (omega to)) in
+            λ same. differs e early (sym (ap (λ p. p.piece) (before board k e early)) ∙ same))
+          (ap (λ n. keeps cells n clues (at board k)) (length-take_of_le k board (omega to)) ∙ kept)))
+
+-- Las pistas.
+
+Differ : List Placement → Type 0
+Differ board = (i j : ℕ) → i < length board → j < length board → i ≢ j → (at board i).piece ≢ (at board j).piece
+
+to_keeps : (cells k : ℕ) (clues : List Clue) (board : List Placement) → length board ≡ cells → k < length board
+    → Differ board → Respects clues board → keeps cells k clues (at board k) ≡ true
+unfolding Differ
+to_keeps cells k [] board full to differ respects = refl
+to_keeps cells k (clue ∷ rest) board full to differ (asked, respects) =
+    let later = to_keeps cells k rest board full to differ respects in
+    let cases : (clue.cell ≡ k) ⊎ ((clue.cell ≢ k) × (cells ≤ clue.cell)) ⊎ ((clue.cell ≢ k) × (clue.cell < cells)) = omega in
+    elim cases [
+      | inl here ↦
+          let (piece, turns) = asked (omega (here, to)) in
+          let same = ap (λ n. at board n) here in
+          let piece_ : clue.piece ≡ (at board k).piece = sym piece ∙ ap (λ p. p.piece) same in
+          let turns_ : clue.turns ≡ (at board k).turns = sym turns ∙ ap (λ p. p.turns) same in
+          grind only (here, piece_, turns_, later)
+      | inr (inl (other, outside)) ↦ grind only (other, outside, later)
+      | inr (inr (other, inside)) ↦
+          let inside_ : clue.cell < length board = omega (inside, full) in
+          let (piece, _) = asked inside_ in
+          let apart : clue.piece ≢ (at board k).piece = λ same. differ clue.cell k inside_ to other (piece ∙ same) in
+          grind only (other, apart, later)
+    ]
+
+keeps_to : (cells : ℕ) (clues : List Clue) (board : List Placement)
+    → ((k : ℕ) → k < length board → keeps cells k clues (at board k) ≡ true) → Respects clues board
+keeps_to cells [] board kept = tt
+keeps_to cells (clue ∷ rest) board kept =
+    ((λ inside.
+        let (this, _) = both _ (keeps cells clue.cell rest (at board clue.cell)) (kept clue.cell inside) in
+        (grind only (this), grind only (this))),
+      keeps_to cells rest board λ k inside. (both _ (keeps cells k rest (at board k)) (kept k inside)).1)
+
+chosen_keeps : (width cells : ℕ) (clues : List Clue) (choices board : List Placement) (k : ℕ) → k < length board
+    → IsChosen width cells clues choices board k → keeps cells k clues (at board k) ≡ true
+chosen_keeps width cells clues choices board k to (_, fit) =
+    let (_, others) = both (sides_fit width cells (take k board) (at board k).sides) _ fit in
+    let (_, kept) = both (is_unused (take k board) (at board k).piece) _ others in
+    ap (λ n. keeps cells n clues (at board k)) (sym (length-take_of_le k board (omega to))) ∙ kept
 
 -- Lo que dan juntas las piezas anteriores: ni falta ni sobra nada.
 
-pub finds_all : (width height : ℕ) (pieces : List Piece) (board : List Placement) → 0 < width
-    → IsSolution width height pieces board
-    → IsIn board (solutions width (width * height) (placements 0 pieces) (width * height) [])
-finds_all width height pieces board some (full, right) =
-    finds width (width * height) (placements 0 pieces) (width * height) [] board full
-        (all_follow width (width * height) (placements 0 pieces) [] board λ k _ to.
-            right_chosen width (width * height) pieces board k some to (right k to))
+all_differ : (width height : ℕ) (pieces : List Piece) (board : List Placement) → IsSolution width height pieces board → Differ board
+unfolding Differ
+all_differ width height pieces board (_, right) i j to_i to_j apart =
+    let cases : (i < j) ⊎ (j < i) = omega in
+    elim cases [
+      | inl before_ ↦ let (_, differs, _, _, _, _, _, _) = right j to_j in differs i before_
+      | inr after ↦ let (_, differs, _, _, _, _, _, _) = right i to_i in λ same. differs j after (sym same)
+    ]
 
-pub finds_only : (width height : ℕ) (pieces : List Piece) (board : List Placement) → 0 < width
-    → IsIn board (solutions width (width * height) (placements 0 pieces) (width * height) [])
-    → IsSolution width height pieces board
-finds_only width height pieces board some found =
-    let (rest, is, long, follows) = ends width (width * height) (placements 0 pieces) (width * height) [] board found in
-    subst (IsSolution width height pieces) (sym is)
-        (long, λ k to. chosen_right width (width * height) pieces rest k some to
-            (each_chosen width (width * height) (placements 0 pieces) [] rest follows k omega to))
+pub finds_all : (width height : ℕ) (clues : List Clue) (pieces : List Piece) (board : List Placement) → 0 < width
+    → IsSolution width height pieces board → Respects clues board
+    → IsIn board (solutions width (width * height) clues (placements 0 pieces) (width * height) [])
+finds_all width height clues pieces board some (full, right) respects =
+    finds width (width * height) clues (placements 0 pieces) (width * height) [] board full
+        (all_follow width (width * height) clues (placements 0 pieces) [] board λ k _ to.
+            right_chosen width (width * height) clues pieces board k some to (right k to)
+              (to_keeps (width * height) k clues board full to (all_differ width height pieces board (full, right)) respects))
+
+pub finds_only : (width height : ℕ) (clues : List Clue) (pieces : List Piece) (board : List Placement) → 0 < width
+    → IsIn board (solutions width (width * height) clues (placements 0 pieces) (width * height) [])
+    → IsSolution width height pieces board × Respects clues board
+finds_only width height clues pieces board some found =
+    let (rest, is, long, follows) = ends width (width * height) clues (placements 0 pieces) (width * height) [] board found in
+    let chosen = each_chosen width (width * height) clues (placements 0 pieces) [] rest follows in
+    subst (λ b. IsSolution width height pieces b × Respects clues b) (sym is)
+        ((long, λ k to. chosen_right width (width * height) clues pieces rest k some to (chosen k omega to)),
+          keeps_to (width * height) clues rest λ k to.
+            chosen_keeps width (width * height) clues (placements 0 pieces) rest k to (chosen k omega to))
 
 -- Y nada se repite.
 
@@ -408,34 +466,34 @@ if_once true xs once = once
 if_once false xs once = tt
 
 -- Un tablero que empieza por `path` y sigue con `it` tiene `it` en esa casilla.
-next_is : (width cells : ℕ) (choices : List Placement) (missing : ℕ) (path board : List Placement) (it : Placement)
-    → IsIn board (solutions width cells choices missing (path ++ [ it ])) → at board (length path) ≡ it
-next_is width cells choices missing path board it found =
-    let (rest, is, _, _) = ends width cells choices missing (path ++ [ it ]) board found in
+next_is : (width cells : ℕ) (clues : List Clue) (choices : List Placement) (missing : ℕ) (path board : List Placement) (it : Placement)
+    → IsIn board (solutions width cells clues choices missing (path ++ [ it ])) → at board (length path) ≡ it
+next_is width cells clues choices missing path board it found =
+    let (rest, is, _, _) = ends width cells clues choices missing (path ++ [ it ]) board found in
     ap (λ b. at b (length path)) (is ∙ append_assoc path [ it ] rest) ∙ (taken path rest it (length path) refl).1
 
-tries_once : (width cells : ℕ) (choices : List Placement) (missing : ℕ) (path options : List Placement)
-    → ((path : List Placement) → HasNoRepeats (solutions width cells choices missing path)) → HasNoRepeats options
-    → HasNoRepeats (tries width cells (solutions width cells choices missing) path options)
-tries_once width cells choices missing path [] each once = tt
-tries_once width cells choices missing path (it ∷ options) each (new, once) =
-    join_once (cond (fits width cells path it) (solutions width cells choices missing (path ++ [ it ])) []) _
-        (if_once (fits width cells path it) _ (each (path ++ [ it ])))
-        (tries_once width cells choices missing path options each once)
+tries_once : (width cells : ℕ) (clues : List Clue) (choices : List Placement) (missing : ℕ) (path options : List Placement)
+    → ((path : List Placement) → HasNoRepeats (solutions width cells clues choices missing path)) → HasNoRepeats options
+    → HasNoRepeats (tries width cells clues (solutions width cells clues choices missing) path options)
+tries_once width cells clues choices missing path [] each once = tt
+tries_once width cells clues choices missing path (it ∷ options) each (new, once) =
+    join_once (cond (fits width cells clues path it) (solutions width cells clues choices missing (path ++ [ it ])) []) _
+        (if_once (fits width cells clues path it) _ (each (path ++ [ it ])))
+        (tries_once width cells clues choices missing path options each once)
         λ board here there.
-            let (_, mine) = if_true (fits width cells path it) _ here in
-            let (other, is_in, _, theirs) = tried width cells (solutions width cells choices missing) path options board there in
-            let same : other ≡ it = sym (next_is width cells choices missing path board other theirs)
-                ∙ next_is width cells choices missing path board it mine in
+            let (_, mine) = if_true (fits width cells clues path it) _ here in
+            let (other, is_in, _, theirs) = tried width cells clues (solutions width cells clues choices missing) path options board there in
+            let same : other ≡ it = sym (next_is width cells clues choices missing path board other theirs)
+                ∙ next_is width cells clues choices missing path board it mine in
             new (subst (λ x. IsIn x options) same is_in)
 
-solutions_once : (width cells : ℕ) (choices : List Placement) (missing : ℕ) (path : List Placement) → HasNoRepeats choices
-    → HasNoRepeats (solutions width cells choices missing path)
-solutions_once width cells choices zero path once = ((λ none. none), tt)
-solutions_once width cells choices (suc missing) path once =
-    tries_once width cells choices missing path choices (λ path. solutions_once width cells choices missing path once) once
+solutions_once : (width cells : ℕ) (clues : List Clue) (choices : List Placement) (missing : ℕ) (path : List Placement) → HasNoRepeats choices
+    → HasNoRepeats (solutions width cells clues choices missing path)
+solutions_once width cells clues choices zero path once = ((λ none. none), tt)
+solutions_once width cells clues choices (suc missing) path once =
+    tries_once width cells clues choices missing path choices (λ path. solutions_once width cells clues choices missing path once) once
 
-pub finds_once : (width height : ℕ) (pieces : List Piece)
-    → HasNoRepeats (solutions width (width * height) (placements 0 pieces) (width * height) [])
-finds_once width height pieces =
-    solutions_once width (width * height) (placements 0 pieces) (width * height) [] (placements_once 0 pieces)
+pub finds_once : (width height : ℕ) (clues : List Clue) (pieces : List Piece)
+    → HasNoRepeats (solutions width (width * height) clues (placements 0 pieces) (width * height) [])
+finds_once width height clues pieces =
+    solutions_once width (width * height) clues (placements 0 pieces) (width * height) [] (placements_once 0 pieces)

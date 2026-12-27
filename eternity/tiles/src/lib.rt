@@ -1,4 +1,4 @@
-//! Un buscador para puzles como Eternity II, que da todas las soluciones de un tablero pequeño.
+//! Un buscador para puzles como Eternity II, que da todas las soluciones de un tablero con sus pistas.
 
 #![targets("x86_64-linux")]
 #![total]
@@ -20,12 +20,26 @@ pub struct Placement {
     pub sides: Piece,
 }
 
-/// Todas las soluciones, y solo ellas, cada una una vez.
-pub fn solve(width: usize, height: usize, pieces: &[Piece]) -> Vec<Vec<Placement>>
+/// Una pista: en la casilla `cell`, contando por filas desde 0, va esa pieza con esos cuartos de vuelta.
+#[derive(Clone, Copy)]
+pub struct Clue {
+    pub cell: usize,
+    pub piece: usize,
+    pub turns: u8,
+}
+
+/// Todas las soluciones que cumplen las pistas, y solo ellas, cada una una vez.
+pub fn solve(width: usize, height: usize, pieces: &[Piece], clues: &[Clue]) -> Vec<Vec<Placement>>
     requires some_width { 0 < width }
     requires small { width * height < 2 ^ 32 }
-    ensures all { (board : List types.Placement) → specs.IsSolution width height pieces.now board → specs.IsIn board result }
-    ensures only { (board : List types.Placement) → specs.IsIn board result → specs.IsSolution width height pieces.now board }
+    ensures all {
+        (board : List types.Placement) → specs.IsSolution width height pieces.now board → specs.Respects clues.now board
+            → specs.IsIn board result
+    }
+    ensures only {
+        (board : List types.Placement) → specs.IsIn board result
+            → specs.IsSolution width height pieces.now board × specs.Respects clues.now board
+    }
     ensures once { specs.HasNoRepeats result }
 {
     let choices = placements(pieces);
@@ -33,7 +47,7 @@ pub fn solve(width: usize, height: usize, pieces: &[Piece]) -> Vec<Vec<Placement
     let by_top = table(&choices, false);
     let mut path = Vec::new();
     let mut found = Vec::new();
-    extend(width, width * height, &choices, &by_left, &by_top, &mut path, &mut found);
+    extend(width, width * height, clues, &choices, &by_left, &by_top, &mut path, &mut found);
     found
 }
 
@@ -43,6 +57,7 @@ pub fn solve(width: usize, height: usize, pieces: &[Piece]) -> Vec<Vec<Placement
 fn extend(
     width: usize,
     cells: usize,
+    clues: &[Clue],
     choices: &[Placement],
     by_left: &[Vec<u64>],
     by_top: &[Vec<u64>],
@@ -56,7 +71,7 @@ fn extend(
     requires by_top { specs.IsTable false choices.now by_top.now }
     ensures path { path.new ≡ path.old }
     ensures found {
-        found.new ≡ found.old ++ specs.solutions width cells choices.now (cells - length path.old) path.old
+        found.new ≡ found.old ++ specs.solutions width cells clues.now choices.now (cells - length path.old) path.old
     }
 {
     if path.len() == cells {
@@ -75,9 +90,9 @@ fn extend(
                 return;
             }
             let it = choices[at];
-            if fits(width, cells, path, it) {
+            if fits(width, cells, clues, path, it) {
                 path.push(it);
-                extend(width, cells, choices, by_left, by_top, path, found);
+                extend(width, cells, clues, choices, by_left, by_top, path, found);
                 path.pop();
             }
             at += 1;
@@ -146,12 +161,29 @@ fn side(is_left: bool, it: Placement) -> u8
 }
 
 /// Si `it` encaja en la casilla que sigue a `path`.
-fn fits(width: usize, cells: usize, path: &[Placement], it: Placement) -> bool
+fn fits(width: usize, cells: usize, clues: &[Clue], path: &[Placement], it: Placement) -> bool
     requires some_width { 0 < width }
     requires room { length path.now < cells }
-    ensures { result ≡ specs.fits width cells path.now it }
+    ensures { result ≡ specs.fits width cells clues.now path.now it }
 {
-    sides_fit(width, cells, path, it.sides) && is_unused(path, it.piece)
+    sides_fit(width, cells, path, it.sides) && is_unused(path, it.piece) && keeps(cells, path.len(), clues, it)
+}
+
+/// Si las pistas dejan poner `it` en la casilla `k`. La pieza de una pista queda reservada para su casilla.
+fn keeps(cells: usize, k: usize, clues: &[Clue], it: Placement) -> bool
+    ensures { result ≡ specs.keeps cells k clues.now it }
+{
+    for &clue in clues {
+        let is_allowed = if clue.cell == k {
+            clue.piece == it.piece && clue.turns == it.turns
+        } else {
+            clue.cell >= cells || clue.piece != it.piece
+        };
+        if !is_allowed {
+            return false;
+        }
+    }
+    true
 }
 
 fn sides_fit(width: usize, cells: usize, path: &[Placement], sides: Piece) -> bool

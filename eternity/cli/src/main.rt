@@ -4,7 +4,7 @@
 #![targets("x86_64-linux")]
 
 use std::io::{self, Errno};
-use tiles::{Piece, Placement, solve};
+use tiles::{Clue, Piece, Placement, solve};
 
 const INPUT: u32 = 0;
 const OUTPUT: u32 = 1;
@@ -21,17 +21,19 @@ fn main() -> u8 {
     if width == 0 || width > 16 || height > 16 {
         return 1;
     }
-    let pieces = pieces_of(&text);
-    let found = solve(width as usize, height as usize, &pieces);
+    let (pieces, clues) = parts_of(&text, width as usize * height as usize);
+    let found = solve(width as usize, height as usize, &pieces, &clues);
     match write_all(OUTPUT, &written(&found)) {
         Ok(()) => 0,
         Err(_) => 2,
     }
 }
 
-fn pieces_of(text: &[u8]) -> Vec<Piece> {
+/// Las `count` piezas, de cuatro bytes, y después las pistas, de tres.
+fn parts_of(text: &[u8], count: usize) -> (Vec<Piece>, Vec<Clue>) {
     let mut pieces = Vec::new();
-    let mut sides = [0u8; 4];
+    let mut clues = Vec::new();
+    let mut held = [0u8; 4];
     let mut at = 0;
     let mut skip = 2u8;
     for &byte in text {
@@ -39,15 +41,21 @@ fn pieces_of(text: &[u8]) -> Vec<Piece> {
             skip -= 1;
             continue;
         }
-        if at < 3 {
-            sides[at] = byte;
+        if at < 4 {
+            held[at] = byte;
             at += 1;
-        } else {
-            pieces.push(Piece { top: sides[0], right: sides[1], bottom: sides[2], left: byte });
+        }
+        if pieces.len() < count {
+            if at == 4 {
+                pieces.push(Piece { top: held[0], right: held[1], bottom: held[2], left: held[3] });
+                at = 0;
+            }
+        } else if at == 3 {
+            clues.push(Clue { cell: held[0] as usize, piece: held[1] as usize, turns: held[2] });
             at = 0;
         }
     }
-    pieces
+    (pieces, clues)
 }
 
 fn written(found: &[Vec<Placement>]) -> Vec<u8> {

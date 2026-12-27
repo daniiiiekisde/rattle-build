@@ -1,7 +1,7 @@
 -- Lo que una persona tiene que leer para saber qué promete `solve`.
 
 from Prim.Native.Nat use suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌<◌, ◌≤◌
-from Rattle.tiles.types use Piece, Placement
+from Rattle.tiles.types use Clue, Piece, Placement
 from native.List use get_or, length
 from std.List use List, [], ◌∷◌
 from std.Logic use ◌⊎◌, ◌≢◌
@@ -47,3 +47,10 @@ IsRightAt width cells pieces board k =
 abbrev pub IsSolution : (width height : ℕ) → List Piece → List Placement → Type 0
 IsSolution width height pieces board =
     (length board ≡ width * height) × ((k : ℕ) → k < length board → IsRightAt width (width * height) pieces board k)
+
+-- El tablero cumple todas las pistas. Una pista de una casilla que no existe no pide nada.
+abbrev pub Respects : List Clue → List Placement → Type 0
+Respects [] _ = Unit
+Respects (clue ∷ rest) board =
+    (clue.cell < length board → ((at board clue.cell).piece ≡ clue.piece) × ((at board clue.cell).turns ≡ clue.turns))
+    × Respects rest board

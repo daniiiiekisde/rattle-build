@@ -3,7 +3,7 @@
 from Prim.Native.Nat use bit_and, bit_or, suc, zero, ℕ, ◌%◌, ◌*◌, ◌+◌, ◌-◌, ◌/◌, ◌<◌, ◌^◌, ◌≤◌
 from Rattle.core.specs.Numbers.Bits use TrailingZeros
 from Rattle.tiles.specs.Search use HasMarks, IsRow, IsTable, at, beside, fits, over, side, tries
-from Rattle.tiles.types use Placement
+from Rattle.tiles.types use Clue, Placement
 from native.Bits use
     digit_laws, one-test_bit, test_bit, test_bit-bit_and, test_bit-bit_or, test_bit-div-two-pow, test_bit-mod-two-pow,
     test_bit_def, test_bit_of_lt-two-pow, zero-test_bit
@@ -15,22 +15,22 @@ from std.Logic use inl, inr, ◌⊎◌
 from std.Option use some
 from std.Path use ap, refl, subst, sym, ◌∙◌, ◌≡◌
 
-mod _ (width cells : ℕ) (next : List Placement → List (List Placement)) (path : List Placement) where
+mod _ (width cells : ℕ) (clues : List Clue) (next : List Placement → List (List Placement)) (path : List Placement) where
   abbrev Rest : ℕ → List Placement → List (List Placement)
-  Rest from choices = tries width cells next path (drop from choices)
+  Rest from choices = tries width cells clues next path (drop from choices)
 
   not_true : (test : Bool) → (test ≡ true → ⊥) → test ≡ false
   not_true true never = absurd (never refl)
   not_true false _ = refl
 
   pub skips : (choices : List Placement) (from to : ℕ) → from ≤ to
-      → ((k : ℕ) → from ≤ k → k < to → k < length choices → fits width cells path (at choices k) ≡ true → ⊥)
+      → ((k : ℕ) → from ≤ k → k < to → k < length choices → fits width cells clues path (at choices k) ≡ true → ⊥)
       → Rest from choices ≡ Rest to choices
-  skips [] from to _ _ = ap (λ l. tries width cells next path l) (drop-nil from ∙ sym (drop-nil to))
+  skips [] from to _ _ = ap (λ l. tries width cells clues next path l) (drop-nil from ∙ sym (drop-nil to))
   skips (x ∷ xs) zero zero _ _ = refl
   skips (x ∷ xs) zero (suc to) _ none =
-      ap (λ b. cond b (next (path ++ [ x ])) [] ++ tries width cells next path xs)
-          (not_true (fits width cells path x) (none zero omega omega omega))
+      ap (λ b. cond b (next (path ++ [ x ])) [] ++ tries width cells clues next path xs)
+          (not_true (fits width cells clues path x) (none zero omega omega omega))
       ∙ skips xs zero to omega λ k from below inside. none (suc k) omega omega omega
   skips (x ∷ xs) (suc from) zero wrong _ = absurd omega
   skips (x ∷ xs) (suc from) (suc to) under none =
@@ -38,41 +38,41 @@ mod _ (width cells : ℕ) (next : List Placement → List (List Placement)) (pat
 
   pub one_more : (choices : List Placement) (k : ℕ) → k < length choices
       → Rest k choices
-          ≡ cond (fits width cells path (at choices k)) (next (path ++ [ at choices k ])) [] ++ Rest (k + 1) choices
+          ≡ cond (fits width cells clues path (at choices k)) (next (path ++ [ at choices k ])) [] ++ Rest (k + 1) choices
   one_more [] k inside = absurd omega
   one_more (x ∷ xs) zero _ = refl
   one_more (x ∷ xs) (suc k) inside =
       one_more xs k omega
-      ∙ ap (λ n. cond (fits width cells path (at xs k)) (next (path ++ [ at xs k ])) [] ++ Rest n (x ∷ xs))
+      ∙ ap (λ n. cond (fits width cells clues path (at xs k)) (next (path ++ [ at xs k ])) [] ++ Rest n (x ∷ xs))
           (let is : suc (k + 1) ≡ suc k + 1 = omega in is)
 
   pub no_more : (choices : List Placement) (k : ℕ) → length choices ≤ k → Rest k choices ≡ []
-  no_more choices k past = ap (λ l. tries width cells next path l) (drop_of_length-le choices past)
+  no_more choices k past = ap (λ l. tries width cells clues next path l) (drop_of_length-le choices past)
 
 -- Lo que `fits` pide a los colores.
-pub same_colors : (width cells : ℕ) (path : List Placement) (it : Placement) → fits width cells path it ≡ true
+pub same_colors : (width cells : ℕ) (clues : List Clue) (path : List Placement) (it : Placement) → fits width cells clues path it ≡ true
     → (side true it ≡ beside width path) × (side false it ≡ over width path)
-same_colors width cells path it fit = (grind (fit), grind (fit))
+same_colors width cells clues path it fit = (grind (fit), grind (fit))
 
 -- Los bits que quedan por mirar, desde la opción `from` hasta `end`.
-abbrev pub Covers : (width cells : ℕ) (path choices : List Placement) (from end bits : ℕ) → Type 0
-Covers width cells path choices from end bits =
+abbrev pub Covers : (width cells : ℕ) (clues : List Clue) (path choices : List Placement) (from end bits : ℕ) → Type 0
+Covers width cells clues path choices from end bits =
     ((i : ℕ) → test_bit bits i ≡ true → from + i < end)
-    × ((i : ℕ) → from + i < end → from + i < length choices → fits width cells path (at choices (from + i)) ≡ true
+    × ((i : ℕ) → from + i < end → from + i < length choices → fits width cells clues path (at choices (from + i)) ≡ true
         → test_bit bits i ≡ true)
 
-mod _ (width cells : ℕ) (path choices : List Placement) where
+mod _ (width cells : ℕ) (clues : List Clue) (path choices : List Placement) where
   pub starts : (left top : List ℕ) (word : ℕ) → word < length choices / 64 + 1
       → IsRow true choices (beside width path) left → IsRow false choices (over width path) top
       → get_or left word 0 < 2 ^ 64
-      → Covers width cells path choices (word * 64) ((word + 1) * 64) (bit_and (get_or left word 0) (get_or top word 0))
+      → Covers width cells clues path choices (word * 64) ((word + 1) * 64) (bit_and (get_or left word 0) (get_or top word 0))
   starts left top word inside (_, lefts) (_, tops) small =
       (λ i has.
           let one : test_bit (get_or left word 0) i ≡ true = grind (has, test_bit-bit_and (get_or left word 0) (get_or top word 0) i) in
           let few : (64 ≤ i → ⊥) = λ far. grind (one, test_bit_of_lt-two-pow 64 (get_or left word 0) i small far) in
           omega (few),
         λ i below there fit.
-          let (beside_, over_) = same_colors width cells path (at choices (word * 64 + i)) fit in
+          let (beside_, over_) = same_colors width cells clues path (at choices (word * 64 + i)) fit in
           let one = lefts word inside i omega there beside_ in
           let other = tops word inside i omega there over_ in
           test_bit-bit_and (get_or left word 0) (get_or top word 0) i ∙ grind (one, other))
@@ -87,10 +87,10 @@ mod _ (width cells : ℕ) (path choices : List Placement) where
   shifted bits skip i = test_bit-div-two-pow 1 (bits / 2 ^ skip) i ∙ test_bit-div-two-pow skip bits (1 + i)
 
   -- El primer bit cae dentro, antes no había nada que probar, y lo que queda sigue cubierto.
-  pub moves : {from end bits skip : ℕ} → Covers width cells path choices from end bits → TrailingZeros 64 bits skip → 0 < bits
+  pub moves : {from end bits skip : ℕ} → Covers width cells clues path choices from end bits → TrailingZeros 64 bits skip → 0 < bits
       → (from + skip < end)
-          × ((k : ℕ) → from ≤ k → k < from + skip → k < length choices → fits width cells path (at choices k) ≡ true → ⊥)
-          × Covers width cells path choices (from + skip + 1) end (bits / 2 ^ skip / 2 ^ 1)
+          × ((k : ℕ) → from ≤ k → k < from + skip → k < length choices → fits width cells clues path (at choices k) ≡ true → ⊥)
+          × Covers width cells clues path choices (from + skip + 1) end (bits / 2 ^ skip / 2 ^ 1)
   moves {from} {end} {bits} {skip} (inside, all) zeros positive =
       let (has, first) = lowest zeros positive in
       let here = inside skip has in
@@ -98,18 +98,18 @@ mod _ (width cells : ℕ) (path choices : List Placement) where
         (λ k above below there fit.
           let is : from + (k - from) ≡ k = omega in
           first (k - from) omega
-            (all (k - from) omega omega (ap (λ n. fits width cells path (at choices n)) is ∙ fit))),
+            (all (k - from) omega omega (ap (λ n. fits width cells clues path (at choices n)) is ∙ fit))),
         ((λ i left. let far = inside (skip + (1 + i)) (sym (shifted bits skip i) ∙ left) in omega (far)),
         λ i below there fit.
           let is : from + (skip + (1 + i)) ≡ from + skip + 1 + i = omega in
           shifted bits skip i
-          ∙ all (skip + (1 + i)) omega omega (ap (λ n. fits width cells path (at choices n)) is ∙ fit)))
+          ∙ all (skip + (1 + i)) omega omega (ap (λ n. fits width cells clues path (at choices n)) is ∙ fit)))
 
-  pub ends_there : {from end bits : ℕ} → Covers width cells path choices from end bits → bits ≡ 0
-      → (k : ℕ) → from ≤ k → k < end → k < length choices → fits width cells path (at choices k) ≡ true → ⊥
+  pub ends_there : {from end bits : ℕ} → Covers width cells clues path choices from end bits → bits ≡ 0
+      → (k : ℕ) → from ≤ k → k < end → k < length choices → fits width cells clues path (at choices k) ≡ true → ⊥
   ends_there {from} {bits} (_, all) none k above below there fit =
       let is : from + (k - from) ≡ k = omega in
-      let has = all (k - from) omega omega (ap (λ n. fits width cells path (at choices n)) is ∙ fit) in
+      let has = all (k - from) omega omega (ap (λ n. fits width cells clues path (at choices n)) is ∙ fit) in
       grind (has, ap (λ n. test_bit n (k - from)) none, zero-test_bit (k - from))
 
 -- Cómo se llenan las tablas.
@@ -174,34 +174,34 @@ row_of is_left choices rows color row (long, all) is =
     subst (IsRow is_left choices color) (sym same) (all color (omega (inside, long)))
 
 -- Lo que hace falta al empezar cada palabra de 64 opciones y al pasar de un bit al siguiente.
-mod _ (width cells : ℕ) (path choices : List Placement) where
+mod _ (width cells : ℕ) (clues : List Clue) (path choices : List Placement) where
   pub begins : (one other : ℕ) (left top : List ℕ) (word a b bits : ℕ) → word < length choices / 64 + 1
       → IsRow true choices one left → IsRow false choices other top
       → one ≡ beside width path → other ≡ over width path
       → get_elem? left word ≡ some a → get_elem? top word ≡ some b → a < 2 ^ 64 → bits ≡ bit_and a b
-      → Covers width cells path choices (word * 64) ((word + 1) * 64) bits
+      → Covers width cells clues path choices (word * 64) ((word + 1) * 64) bits
   begins one other left top word a b bits inside lefts tops is_beside is_over is_a is_b small is =
       let (_, same_a) = found_at left word 0 is_a in
       let (_, same_b) = found_at top word 0 is_b in
-      subst (Covers width cells path choices (word * 64) ((word + 1) * 64))
+      subst (Covers width cells clues path choices (word * 64) ((word + 1) * 64))
         (sym (is ∙ ap (λ n. bit_and n b) same_a ∙ ap (λ n. bit_and (get_or left word 0) n) same_b))
-        (starts width cells path choices left top word inside
+        (starts width cells clues path choices left top word inside
           (subst (λ c. IsRow true choices c left) is_beside lefts) (subst (λ c. IsRow false choices c top) is_over tops)
           (subst (λ n. n < 2 ^ 64) same_a small))
 
   -- Tras mirar la opción `k`, `now` es `was` y lo que ella da.
   abbrev pub Happened : (next : List Placement → List (List Placement)) (k : ℕ) (was now : List (List Placement)) → Type 0
   Happened next k was now =
-      ((fits width cells path (at choices k) ≡ true) × (now ≡ was ++ next (path ++ [ at choices k ])))
-      ⊎ ((fits width cells path (at choices k) ≡ false) × (now ≡ was))
+      ((fits width cells clues path (at choices k) ≡ true) × (now ≡ was ++ next (path ++ [ at choices k ])))
+      ⊎ ((fits width cells clues path (at choices k) ≡ false) × (now ≡ was))
 
   pub goes_on : (next : List Placement → List (List Placement)) (k : ℕ) (was now total : List (List Placement))
       → k < length choices → Happened next k was now
-      → was ++ tries width cells next path (drop k choices) ≡ total
-      → now ++ tries width cells next path (drop (k + 1) choices) ≡ total
+      → was ++ tries width cells clues next path (drop k choices) ≡ total
+      → now ++ tries width cells clues next path (drop (k + 1) choices) ≡ total
   goes_on next k was now total inside happened so_far =
-      let one = one_more width cells next path choices k inside in
-      let rest = tries width cells next path (drop (k + 1) choices) in
+      let one = one_more width cells clues next path choices k inside in
+      let rest = tries width cells clues next path (drop (k + 1) choices) in
       let given = next (path ++ [ at choices k ]) in
       elim happened [
         | inl (fit, is) ↦

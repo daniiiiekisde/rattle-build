@@ -24,10 +24,10 @@ break_it() { # NOMBRE SED
   broken+=("$1")
 }
 break_it olvida_un_giro     's/^        all.push(Placement { piece: i, turns: 3.*$//'
-break_it olvida_una_pieza   's/if fits(width, cells, path, it) {/if it.piece != 7 \&\& fits(width, cells, path, it) {/'
+break_it olvida_una_pieza   's/if fits(width, cells, clues, path, it) {/if it.piece != 7 \&\& fits(width, cells, clues, path, it) {/'
 break_it para_en_la_primera 's/^            let it = choices\[at\];$/            if found.len() > 0 { return; }\n            let it = choices[at];/'
 break_it no_deshace         's/^ *path.pop();$//'
-break_it repite_piezas      's/^            return false;$/            return true;/'
+break_it repite_piezas      '/^fn is_unused/,/^}/s/return false;/return true;/'
 break_it no_mira_encima     's/k < width || sides.top ==/k <= width || sides.top ==/'
 break_it gris_en_medio      's/if is_edge { side == 0 } else { side != 0 }/!is_edge || side == 0/'
 break_it borde_inferior     's/cells - k <= width/cells - k < width/'
@@ -35,6 +35,10 @@ break_it olvida_un_bit      's/for i in 0..64usize {/for i in 0..63usize {/'
 break_it salta_un_bit       's/bits >> skip >> 1/bits >> skip >> 2/'
 break_it tabla_cambiada     's/let by_left = table(&choices, true)/let by_left = table(\&choices, false)/'
 break_it mal_color          's/let top = &by_top\[over(/let top = \&by_top[beside(/'
+break_it no_mira_pistas      's/ \&\& keeps(cells, path.len(), clues, it)$//'
+break_it pista_mal_girada    's/clue.piece == it.piece \&\& clue.turns == it.turns/clue.piece == it.piece/'
+break_it pista_una_casilla_antes 's/if clue.cell == k {/if clue.cell + 1 == k {/'
+break_it pista_fuera_manda   's/clue.cell >= cells || clue.piece/clue.piece/'
 timed mutantes bazel build --keep_going $(printf '//mutantes/%s:tiles ' "${broken[@]}")
 for name in "${broken[@]}"; do
   if bazel build "//mutantes/$name:tiles" > "out/$name.log" 2>&1; then echo "$name: LA PRUEBA LO ACEPTA"
